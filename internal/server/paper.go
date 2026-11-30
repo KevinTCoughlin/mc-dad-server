@@ -33,7 +33,7 @@ const SupportedPaperVersion = "26.3"
 // Build 228 calls EntityDamageByBlockEvent for fire damage, build 229 stops a
 // cancelled PotionSplashEvent from extinguishing fire, and build 233 samples
 // the full respawn-radius square. Those fixes are included in this floor.
-const MinPaperBuild = 258
+const MinPaperBuild = 270
 
 type paperVersionsResponse struct {
 	Versions []struct {

@@ -77,7 +77,7 @@ Plus battle-tested PaperMC configs (bukkit.yml, spigot.yml, paper-global.yml) tu
 ## What It Does
 
 - Installs Adoptium Temurin Java 25+ (required by Paper 26.3)
-- Downloads Paper 26.3, build 258 or newer (optimized, fast, plugin-ready)
+- Downloads Paper 26.3, build 270 or newer (optimized, fast, plugin-ready)
 - Deploys tuned server configs from a battle-tested PaperMC server
 - Downloads and installs plugins (Geyser, Parkour, WorldEdit, Multiverse, ChatSentry)
 - Sets up start script with GC selection (G1GC or ZGC)
@@ -163,7 +163,7 @@ mc-dad-server backup
 
 ## Container Deployment
 
-Run the server in Docker or Podman instead of a bare-metal screen session. The Containerfile uses Eclipse Temurin 25 JRE on Alpine Linux (`25-jre-alpine`, Java 25.0.5.1+2) and includes Geyser 2.12.1 build 1307, Floodgate 2.2.5, Parkour 7.2.8, Multiverse-Core 5.8.2, and WorldEdit 7.4.6. Container builds pin those plugin releases and Paper 26.3 (build 258 or newer). `MC_VERSION=latest` does not follow a newer Paper line. Override `MC_VERSION` at build time only after checking [plugin compatibility](docs/paper-compatibility.md).
+Run the server in Docker or Podman instead of a bare-metal screen session. The Containerfile uses Eclipse Temurin 25 JRE on Alpine Linux (`25-jre-alpine`, Java 25.0.5.1+2) and includes Geyser 2.12.1 build 1316, Floodgate 2.2.5, Parkour 7.2.8, Multiverse-Core 5.8.2, and WorldEdit 7.4.6. Container builds pin those plugin releases and Paper 26.3 (build 270 or newer). `MC_VERSION=latest` does not follow a newer Paper line. Override `MC_VERSION` at build time only after checking [plugin compatibility](docs/paper-compatibility.md).
 
 ```bash
 # Build and start with Podman Compose
@@ -312,9 +312,9 @@ No port forwarding. No exposing your home IP. Easy.
 
 ## Building from Source
 
-**Quickest path:** Open in [GitHub Codespaces](https://github.com/codespaces) — the dev container includes Go 1.26, Eclipse Temurin 25, Kotlin, and all dev tools pre-configured. The repo requires Go 1.26+.
+**Quickest path:** Open in [GitHub Codespaces](https://github.com/codespaces) — the dev container includes Go 1.27, Eclipse Temurin 25, Kotlin, and all dev tools pre-configured. The repo requires Go 1.27+.
 
-**Local prerequisites:** Go `1.26+`, [just](https://github.com/casey/just#installation), and optionally Eclipse Temurin 25 and Kotlin for plugin work. This repo has no Gradle or Maven module; the devcontainer Java feature is Temurin 25, which is the toolchain any plugin code would compile with. Run `just tools` to install the Go dev tools (golangci-lint, gofumpt, goreleaser).
+**Local prerequisites:** Go `1.27+`, [just](https://github.com/casey/just#installation), and optionally Eclipse Temurin 25 and Kotlin for plugin work. This repo has no Gradle or Maven module; the devcontainer Java feature is Temurin 25, which is the toolchain any plugin code would compile with. Run `just tools` to install the Go dev tools (golangci-lint, gofumpt, goreleaser).
 
 ```bash
 git clone https://github.com/KevinTCoughlin/mc-dad-server.git

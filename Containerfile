@@ -13,7 +13,7 @@ ARG MC_VERSION=26.3
 # ---------------------------------------------------------------------------
 # Stage 1: Builder — Downloads Paper JAR + plugins
 # ---------------------------------------------------------------------------
-FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 AS builder
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS builder
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -29,10 +29,10 @@ WORKDIR /minecraft
 
 # Plugin pins also invalidate the download layer when upstream releases change.
 ARG GEYSER_VERSION=2.12.1
-# Build 1307, channel default. Spigot SHA-256 verified against
-# https://download.geysermc.org/v2/projects/geyser/versions/2.12.1/builds/1307
-# on 23 November 2026: 4f30ee0f199f27b7d0e5295c6043081c71c31145628d50a40634c547ab7ccbb9
-ARG GEYSER_BUILD=1307
+# Build 1316, channel default. Spigot SHA-256 verified against
+# https://download.geysermc.org/v2/projects/geyser/versions/2.12.1/builds/1316
+# on 29 November 2026: a11e4cc14effc45b07a3cd77337ec4fb9392a82535e1603418dcef474441f468
+ARG GEYSER_BUILD=1316
 ARG FLOODGATE_VERSION=2.2.5
 ARG FLOODGATE_BUILD=141
 ARG PARKOUR_RELEASE_TAG=Parkour-7.2.8-RELEASE.136
@@ -104,7 +104,7 @@ RUN validate_sha256() { \
 # damage, cancelled splash potions, and the full respawn square) are included.
 # Keep this in sync with server.MinPaperBuild.
 ARG MC_VERSION
-ARG PAPER_MIN_BUILD=258
+ARG PAPER_MIN_BUILD=270
 
 # Download Paper server JAR via PaperMC Fill v3 API with SHA-256 verification.
 # "latest" means the newest stable release at or below 26.3. Numeric 26.4 ids,
