@@ -188,7 +188,7 @@ func installJavaDNF(ctx context.Context, runner CommandRunner, output *ui.UI) er
 func installJavaSDKMAN(ctx context.Context, runner CommandRunner, output *ui.UI) error {
 	output.Warn("Using SDKMAN to install Temurin Java...")
 	if err := runner.Run(ctx, "bash", "-c",
-		`curl -fsSL "https://get.sdkman.io" | bash && source "$HOME/.sdkman/bin/sdkman-init.sh" && sdk install java 25.0.5-tem`); err != nil {
+		`curl -fsSL "https://get.sdkman.io" | bash && source "$HOME/.sdkman/bin/sdkman-init.sh" && sdk install java 25.0.5.1+2-tem`); err != nil {
 		return fmt.Errorf("SDKMAN install failed: %w", err)
 	}
 	return nil

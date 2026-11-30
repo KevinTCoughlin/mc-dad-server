@@ -1,6 +1,6 @@
 version: 2
 # Keeps Go modules, pinned GitHub Actions SHAs, and container base-image
-# digests current. CI on Go 1.26 gates every update.
+# digests current. CI on Go 1.27 gates every update.
 updates:
   - package-ecosystem: gomod
     directory: /
