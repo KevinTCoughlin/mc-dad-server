@@ -414,7 +414,7 @@ func TestContainerPinsMatchSupportedPaper(t *testing.T) {
 		"ARG MC_VERSION=" + SupportedPaperVersion,
 		fmt.Sprintf("ARG PAPER_MIN_BUILD=%d", MinPaperBuild),
 		"ARG GEYSER_VERSION=2.12.1",
-		"ARG GEYSER_BUILD=1316",
+		"ARG GEYSER_BUILD=1317",
 		"ARG MULTIVERSE_VERSION=5.8.2",
 		"ARG WORLDEDIT_VERSION=7.4.6",
 		"FROM eclipse-temurin:25-jre-alpine@",
