@@ -29,10 +29,10 @@ WORKDIR /minecraft
 
 # Plugin pins also invalidate the download layer when upstream releases change.
 ARG GEYSER_VERSION=2.12.1
-# Build 1316, channel default. Spigot SHA-256 verified against
-# https://download.geysermc.org/v2/projects/geyser/versions/2.12.1/builds/1316
-# on 29 November 2026: a11e4cc14effc45b07a3cd77337ec4fb9392a82535e1603418dcef474441f468
-ARG GEYSER_BUILD=1316
+# Build 1317, channel default. Spigot SHA-256 verified against
+# https://download.geysermc.org/v2/projects/geyser/versions/2.12.1/builds/1317
+# on 3 December 2026: e2c5d55257a52e1c8b840be42626637cc49e0b6995c44719d046a223282b3be3
+ARG GEYSER_BUILD=1317
 ARG FLOODGATE_VERSION=2.2.5
 ARG FLOODGATE_BUILD=141
 ARG PARKOUR_RELEASE_TAG=Parkour-7.2.8-RELEASE.136
@@ -104,7 +104,7 @@ RUN validate_sha256() { \
 # damage, cancelled splash potions, and the full respawn square) are included.
 # Keep this in sync with server.MinPaperBuild.
 ARG MC_VERSION
-ARG PAPER_MIN_BUILD=270
+ARG PAPER_MIN_BUILD=273
 
 # Download Paper server JAR via PaperMC Fill v3 API with SHA-256 verification.
 # "latest" means the newest stable release at or below 26.3. Numeric 26.4 ids,

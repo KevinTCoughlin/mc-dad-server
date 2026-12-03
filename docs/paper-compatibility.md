@@ -1,12 +1,12 @@
 # Paper compatibility
 
-New installs use Paper **26.3** on **Java 25** (Eclipse Temurin), and they refuse a 26.3 build older than **270**. `latest` means the newest stable Paper release that is not newer than 26.3. Snapshots, previews, release candidates, and Minecraft 26.4 are refused by the CLI and by the Containerfile. This project does not migrate to 26.4.
+New installs use Paper **26.3** on **Java 25** (Eclipse Temurin), and they refuse a 26.3 build older than **273**. `latest` means the newest stable Paper release that is not newer than 26.3. Snapshots, previews, release candidates, and Minecraft 26.4 are refused by the CLI and by the Containerfile. This project does not migrate to 26.4.
 
 The installer reads `java --version`. Java missing or older than 25 produces a message that names Temurin 25, links to the Adoptium 25 builds, and points Java 21 / Minecraft 1.21 users at the previous release, [v0.2.0](https://github.com/KevinTCoughlin/mc-dad-server/releases/tag/v0.2.0). That release installs Temurin 21. The server image is `eclipse-temurin:25-jre-alpine`. There is no Java 21 image.
 
 There is no Gradle, Maven, or Kotlin source in this repo, so there is no build file whose toolchain can be set. The devcontainer Java feature installs Temurin 25 (`jdkDistro: tem`) for any plugin work. CI installs Temurin 25 and runs `go test -race ./...` with `REQUIRE_JAVA25=1`, which checks the real `java --version`.
 
-Checked against the PaperMC Fill v3 builds API (`https://fill.papermc.io/v3/projects/paper/versions/26.3/builds`). On 29 November 2026 `builds/latest` resolved to stable build **270** (`paper-26.3-270.jar`). That build is the install floor, so new images and installs cannot regress below it. It includes the three fixes below. Builds 259–270 are later bugfixes and API additions on the same line. They do not change the fire-damage, splash-potion, or respawn behavior described below. The installer keeps taking the newest build on the 26.3 line.
+Checked against the PaperMC Fill v3 builds API (`https://fill.papermc.io/v3/projects/paper/versions/26.3/builds`). On 3 December 2026 `builds/latest` resolved to stable build **273** (`paper-26.3-273.jar`, SHA-256 `2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364`, published 1 December 2026). That build is the install floor, so new images and installs cannot regress below it. It includes the three fixes below. Builds 259–273 are later bugfixes and API additions on the same line. They do not change the fire-damage, splash-potion, or respawn behavior described below. The installer keeps taking the newest build on the 26.3 line.
 
 | Build | Commit | What Paper changed |
 |-------|--------|--------------------|
@@ -39,11 +39,11 @@ No listener was added or edited. Forking Parkour to reimplement behavior it alre
 
 ## Bundled plugins
 
-Container image pins, and what each one is. The CLI still resolves Geyser, Floodgate, Parkour, Multiverse-Core, and WorldEdit from each project's latest release. Those latest releases matched the pins below on 29 November 2026. When Geyser's latest build starts emulating Java 26.4, pin the CLI resolver too; a 26.4 Geyser client will not join a 26.3 server without ViaVersion, and ViaVersion is not installed.
+Container image pins, and what each one is. The CLI still resolves Geyser, Floodgate, Parkour, Multiverse-Core, and WorldEdit from each project's latest release. Those latest releases matched the pins below on 3 December 2026. When Geyser's latest build starts emulating Java 26.4, pin the CLI resolver too; a 26.4 Geyser client will not join a 26.3 server without ViaVersion, and ViaVersion is not installed.
 
 | Plugin | Container pin | Role | 26.3 | 26.4 |
 |--------|---------------|------|------|------|
-| Geyser-Spigot | 2.12.1 build 1316 | Bedrock-to-Java proxy. This is the component that speaks Minecraft Java login encryption and compression. Spigot SHA-256 `a11e4cc14effc45b07a3cd77337ec4fb9392a82535e1603418dcef474441f468`, verified from the Geyser 2.12.1 builds API on 29 November 2026. | GeyserMC documents Java 26.3. 2.11.3 fails to enable on Paper 26.3 (`CraftItemStack` reflection). | Do not move the server until a Geyser build documents snapshot 5's acknowledgement packets (`login_finished` / `login_acknowledged` and `apply_options` / `options_applied`). |
+| Geyser-Spigot | 2.12.1 build 1317 | Bedrock-to-Java proxy. This is the component that speaks Minecraft Java login encryption and compression. Spigot SHA-256 `e2c5d55257a52e1c8b840be42626637cc49e0b6995c44719d046a223282b3be3`, verified from the Geyser 2.12.1 builds API on 3 December 2026. | GeyserMC documents Java 26.3. 2.11.3 fails to enable on Paper 26.3 (`CraftItemStack` reflection). | Do not move the server until a Geyser build documents snapshot 5's acknowledgement packets (`login_finished` / `login_acknowledged` and `apply_options` / `options_applied`). |
 | Floodgate | 2.2.5 build 141 | Auth companion for Geyser. Not a Java packet rewriter. | Same pin is the current Floodgate release and is the one Geyser 26.3 setups use. | Update it in the same change as Geyser. |
 | WorldEdit | 7.4.6 | Bukkit/Paper world editor. Not a proxy. | 7.4.6 supports Paper 1.21.4–26.3. 7.4.5 stops at 26.2 and fails plugin startup on 26.3. | 7.4.6 does not claim 26.4. |
 | Multiverse-Core | 5.8.2 | World management. Not a packet library. | 5.8.2 declares Paper through 26.3. 5.8.1 stops at 26.2. | No 26.4 release. |
@@ -60,7 +60,7 @@ Automated tests cover version selection, the build floor, and the container pins
 
 ### Paper 26.3
 
-1. Install with the default version and confirm the server log is Paper 26.3 build 270 or newer.
+1. Install with the default version and confirm the server log is Paper 26.3 build 273 or newer.
 2. Confirm `--mc-version latest` still resolves to 26.3, and that `--mc-version 26.4` and `--mc-version 26.4-snapshot-5` fail before a JAR is written.
 3. Join with a Java 26.3 client, disconnect, and join again. Chat and movement work.
 4. On a parkour course, with `DisablePlayerDamage: true`, stand in fire. Damage is cancelled once. A course death, if the course is set to die in fire, is recorded once.
