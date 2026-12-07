@@ -1,7 +1,12 @@
 package management
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
+	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -175,5 +180,145 @@ func TestBackupReenablesAutoSaveWhenArchivingFails(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Fatalf("expected no archive to be left behind, got %v", entries)
+	}
+}
+
+// exportingManager is a recordingManager whose worlds live elsewhere, as a
+// container's do: it implements WorldExporter.
+type exportingManager struct {
+	recordingManager
+	export func(w io.Writer) error
+}
+
+func (m *exportingManager) ExportWorlds(_ context.Context, w io.Writer) error { return m.export(w) }
+
+func tarOf(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for name, body := range files {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(body))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestBackupArchivesWorldsTheManagerExports(t *testing.T) {
+	// In container mode the worlds are in a volume, not the server directory.
+	dir := t.TempDir()
+	stream := tarOf(t, map[string]string{"./world/level.dat": "lvl", "./parkour/level.dat": "pk"})
+	mgr := &exportingManager{export: func(w io.Writer) error {
+		_, err := w.Write(stream)
+		return err
+	}}
+
+	if err := Backup(context.Background(), dir, 3, mgr, ui.New(false)); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	archives, _ := filepath.Glob(filepath.Join(dir, "backups", "world_*.tar.gz"))
+	if len(archives) != 1 {
+		t.Fatalf("expected one archive, got %v", archives)
+	}
+	f, err := os.Open(archives[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(gz)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, stream) {
+		t.Fatal("archive does not hold the exported worlds")
+	}
+	if !mgr.sent("save-off") || !mgr.sent("save-on") {
+		t.Fatalf("expected save-off then save-on, got %v", mgr.commands)
+	}
+}
+
+func TestBackupRemovesTheArchiveWhenExportFails(t *testing.T) {
+	dir := t.TempDir()
+	mgr := &exportingManager{export: func(w io.Writer) error {
+		_, _ = w.Write([]byte("partial"))
+		return errors.New("container went away")
+	}}
+
+	if err := Backup(context.Background(), dir, 3, mgr, ui.New(false)); err == nil {
+		t.Fatal("expected the backup to fail")
+	}
+
+	if !mgr.sent("save-on") {
+		t.Fatalf("failed backup left auto-save disabled; sent %v", mgr.commands)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(dir, "backups")); len(entries) != 0 {
+		t.Fatalf("expected no archive to be left behind, got %v", entries)
+	}
+}
+
+func TestBackupWithNoWorldsFailsBeforeTouchingTheServer(t *testing.T) {
+	dir := t.TempDir()
+	mgr := &recordingManager{}
+
+	if err := Backup(context.Background(), dir, 3, mgr, ui.New(false)); err == nil {
+		t.Fatal("expected an error when there is nothing to back up")
+	}
+
+	if len(mgr.commands) != 0 {
+		t.Fatalf("expected no console commands, got %v", mgr.commands)
+	}
+}
+
+func TestFindWorldDirsFollowsLevelNameAndLevelDat(t *testing.T) {
+	dir := t.TempDir()
+	props := "motd=hi\nlevel-name=survival\n"
+	if err := os.WriteFile(filepath.Join(dir, "server.properties"), []byte(props), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"survival", "survival_nether", "world", "parkour", "plugins"} {
+		if err := os.Mkdir(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// parkour is a Multiverse world; world is an empty leftover, plugins no world.
+	if err := os.WriteFile(filepath.Join(dir, "parkour", "level.dat"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got := findWorldDirs(dir)
+
+	want := []string{"survival", "survival_nether", "parkour"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("findWorldDirs = %v, want %v", got, want)
+	}
+}
+
+func TestLevelNameRejectsPathsOutsideTheServerDir(t *testing.T) {
+	for props, want := range map[string]string{
+		"":                             "world",
+		"level-name=\n":                "world",
+		"level-name=../etc\n":          "world",
+		"level-name=a/b\n":             "world",
+		"level-name= hub \n":           "hub",
+		"level-name=a\nlevel-name=b\n": "b",
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "server.properties"), []byte(props), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := levelName(dir); got != want {
+			t.Errorf("levelName(%q) = %q, want %q", props, got, want)
+		}
 	}
 }

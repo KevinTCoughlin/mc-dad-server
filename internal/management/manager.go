@@ -1,6 +1,9 @@
 package management
 
-import "context"
+import (
+	"context"
+	"io"
+)
 
 // ServerManager is the interface for managing a Minecraft server process,
 // whether via a GNU screen session or a container runtime.
@@ -21,6 +24,15 @@ type ServerManager interface {
 
 	// Session returns the session or container name.
 	Session() string
+}
+
+// WorldExporter is an optional interface for a ServerManager whose worlds are
+// not in the server directory, such as a container that keeps them in a
+// volume. Backup archives what it exports instead of looking on disk.
+type WorldExporter interface {
+	// ExportWorlds writes every world the server has to w as an
+	// uncompressed tar stream.
+	ExportWorlds(ctx context.Context, w io.Writer) error
 }
 
 // HealthChecker is an optional interface that a ServerManager may implement

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os/exec"
 )
@@ -13,6 +14,9 @@ import (
 type CommandRunner interface {
 	Run(ctx context.Context, name string, args ...string) error
 	RunWithOutput(ctx context.Context, name string, args ...string) ([]byte, error)
+	// RunToWriter streams the command's stdout to w instead of holding it,
+	// for output too large to keep in memory, such as an archive.
+	RunToWriter(ctx context.Context, w io.Writer, name string, args ...string) error
 	RunSudo(ctx context.Context, name string, args ...string) error
 	CommandExists(name string) bool
 }
@@ -50,6 +54,19 @@ func (r *OSCommandRunner) RunWithOutput(ctx context.Context, name string, args .
 		return nil, fmt.Errorf("%s %v: %w", name, args, err)
 	}
 	return out, nil
+}
+
+// RunToWriter executes a system command, streaming its stdout to w.
+func (r *OSCommandRunner) RunToWriter(ctx context.Context, w io.Writer, name string, args ...string) error {
+	slog.Debug("exec", "cmd", name, "args", args)
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Stdout = w
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%s %v: %w: %s", name, args, err, stderr.String())
+	}
+	return nil
 }
 
 // RunSudo executes a system command with sudo privileges.
@@ -111,6 +128,20 @@ func (m *MockRunner) RunWithOutput(_ context.Context, name string, args ...strin
 		return out, nil
 	}
 	return nil, nil
+}
+
+// RunToWriter records the command and writes its preconfigured output to w,
+// or returns its preconfigured error.
+func (m *MockRunner) RunToWriter(_ context.Context, w io.Writer, name string, args ...string) error {
+	m.Commands = append(m.Commands, MockCommand{Name: name, Args: args})
+	if err, ok := m.ErrorMap[m.key(name, args...)]; ok {
+		return err
+	}
+	if out, ok := m.OutputMap[m.key(name, args...)]; ok {
+		_, err := w.Write(out)
+		return err
+	}
+	return nil
 }
 
 // RunSudo records the command as a sudo invocation and returns any preconfigured error.
