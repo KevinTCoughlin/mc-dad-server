@@ -1,10 +1,12 @@
 package container
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -562,5 +564,54 @@ func TestIsConnectionError(t *testing.T) {
 				t.Errorf("isConnectionError(%v) = %v, want %v", tt.err, got, tt.want)
 			}
 		})
+	}
+}
+
+var _ management.WorldExporter = (*Manager)(nil)
+
+func TestExportWorldsFromARunningContainer(t *testing.T) {
+	runner := platform.NewMockRunner()
+	runner.OutputMap["podman [inspect --format {{.State.Running}} minecraft]"] = []byte("true\n")
+	runner.OutputMap["podman [exec minecraft tar -cf - -C /minecraft/worlds .]"] = []byte("TAR")
+	m := NewManager(runner, "podman", "minecraft", "", "")
+
+	var out bytes.Buffer
+	if err := m.ExportWorlds(context.Background(), &out); err != nil {
+		t.Fatalf("ExportWorlds: %v", err)
+	}
+	if out.String() != "TAR" {
+		t.Fatalf("got %q, want the exec'd tar stream", out.String())
+	}
+}
+
+func TestExportWorldsFromAStoppedContainerReadsItsVolumes(t *testing.T) {
+	runner := platform.NewMockRunner()
+	runner.OutputMap["docker [inspect --format {{.State.Running}} minecraft]"] = []byte("false\n")
+	runner.OutputMap["docker [inspect --format {{.Image}} minecraft]"] = []byte("sha256:abc\n")
+	runner.OutputMap["docker [run --rm --network none --volumes-from minecraft --entrypoint tar sha256:abc -cf - -C /minecraft/worlds .]"] = []byte("TAR")
+	m := NewManager(runner, "docker", "minecraft", "", "")
+
+	var out bytes.Buffer
+	if err := m.ExportWorlds(context.Background(), &out); err != nil {
+		t.Fatalf("ExportWorlds: %v", err)
+	}
+	if out.String() != "TAR" {
+		t.Fatalf("got %q, want the tar stream from the throwaway container", out.String())
+	}
+}
+
+func TestExportWorldsNeedsAStoppedAppleContainerStarted(t *testing.T) {
+	runner := platform.NewMockRunner()
+	m := NewManager(runner, platform.RuntimeApple, "minecraft", "", "")
+
+	err := m.ExportWorlds(context.Background(), io.Discard)
+
+	if err == nil || !strings.Contains(err.Error(), "not running") {
+		t.Fatalf("expected a not-running error, got %v", err)
+	}
+	for _, c := range runner.Commands {
+		if len(c.Args) > 0 && (c.Args[0] == "run" || c.Args[0] == "exec") {
+			t.Fatalf("unexpected %v", c)
+		}
 	}
 }

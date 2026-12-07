@@ -164,6 +164,36 @@ func (c *Manager) Stop(ctx context.Context) error {
 	return c.runner.Run(ctx, c.runtime, "stop", "-t", "60", c.container)
 }
 
+// WorldsDir is where the image keeps its worlds: the volume that entrypoint.sh
+// passes to Paper as --world-container, holding <level-name> and any
+// Multiverse worlds.
+const WorldsDir = "/minecraft/worlds"
+
+// ExportWorlds writes the container's worlds to w as an uncompressed tar.
+// A running container archives them itself. For a stopped Podman or Docker
+// container, a throwaway container of the same image reads its volumes.
+// Apple's `container` has no --volumes-from, so there it must be running.
+func (c *Manager) ExportWorlds(ctx context.Context, w io.Writer) error {
+	tarArgs := []string{"-cf", "-", "-C", WorldsDir, "."}
+	if c.IsRunning(ctx) {
+		return c.runner.RunToWriter(ctx, w, c.runtime, append([]string{"exec", c.container, "tar"}, tarArgs...)...)
+	}
+	if c.isApple() {
+		return fmt.Errorf("container %s is not running: start it with `mc-dad-server start`, then back up", c.container)
+	}
+	// The image ID, not its tag: the tag may name a newer build by now.
+	out, err := c.runner.RunWithOutput(ctx, c.runtime, "inspect", "--format", "{{.Image}}", c.container)
+	if err != nil {
+		return fmt.Errorf("finding the image of container %s: %w", c.container, err)
+	}
+	image := strings.TrimSpace(string(out))
+	if image == "" {
+		return fmt.Errorf("container %s has no image", c.container)
+	}
+	args := []string{"run", "--rm", "--network", "none", "--volumes-from", c.container, "--entrypoint", "tar", image}
+	return c.runner.RunToWriter(ctx, w, c.runtime, append(args, tarArgs...)...)
+}
+
 // Runtime returns the container runtime this manager drives.
 func (c *Manager) Runtime() string {
 	return c.runtime

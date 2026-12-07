@@ -15,8 +15,22 @@ import (
 	"github.com/KevinTCoughlin/mc-dad-server/internal/ui"
 )
 
-// Backup creates a compressed backup of world directories with rotation.
+// Backup creates a compressed backup of the server's worlds with rotation.
+// The archive goes to <serverDir>/backups. A manager that implements
+// WorldExporter (a container) supplies the worlds; otherwise they are read
+// from serverDir.
 func Backup(ctx context.Context, serverDir string, maxBackups int, mgr ServerManager, output *ui.UI) error {
+	exporter, exporting := mgr.(WorldExporter)
+	var worlds []string
+	if !exporting {
+		// Check before announcing anything in game: with nothing to back up
+		// the command fails rather than reporting a backup it did not make.
+		worlds = findWorldDirs(serverDir)
+		if len(worlds) == 0 {
+			return fmt.Errorf("no world directories found in %s", serverDir)
+		}
+	}
+
 	backupDir := filepath.Join(serverDir, "backups")
 	if err := os.MkdirAll(backupDir, 0o755); err != nil {
 		return fmt.Errorf("creating backup dir: %w", err)
@@ -46,13 +60,13 @@ func Backup(ctx context.Context, serverDir string, maxBackups int, mgr ServerMan
 
 	// Create backup
 	output.Info("Creating backup: %s", backupFile)
-	worlds := findWorldDirs(serverDir)
-	if len(worlds) == 0 {
-		output.Warn("No world directories found to backup")
-		return nil
+	var err error
+	if exporting {
+		err = writeGzip(backupFile, func(w io.Writer) error { return exporter.ExportWorlds(ctx, w) })
+	} else {
+		err = createTarGz(backupFile, serverDir, worlds)
 	}
-
-	if err := createTarGz(backupFile, serverDir, worlds); err != nil {
+	if err != nil {
 		// Don't leave a half-written archive behind — a later run would
 		// otherwise rotate good backups out in favour of a corrupt one.
 		_ = os.Remove(backupFile)
@@ -75,25 +89,74 @@ func Backup(ctx context.Context, serverDir string, maxBackups int, mgr ServerMan
 	return nil
 }
 
-// worldDirs are the Minecraft world directories to include in backups.
-var worldDirs = []string{"world", "world_nether", "world_the_end"}
-
+// findWorldDirs returns the world directories in serverDir: the main world
+// named by level-name in server.properties ("world" by default) with its
+// legacy _nether and _the_end directories, then any other directory holding
+// a level.dat, such as a Multiverse world.
 func findWorldDirs(serverDir string) []string {
-	candidates := worldDirs
+	level := levelName(serverDir)
 	var found []string
-	for _, name := range candidates {
-		path := filepath.Join(serverDir, name)
-		if info, err := os.Stat(path); err == nil && info.IsDir() {
+	seen := map[string]bool{}
+	for _, name := range []string{level, level + "_nether", level + "_the_end"} {
+		if info, err := os.Stat(filepath.Join(serverDir, name)); err == nil && info.IsDir() {
 			found = append(found, name)
+			seen[name] = true
+		}
+	}
+
+	entries, err := os.ReadDir(serverDir)
+	if err != nil {
+		return found
+	}
+	for _, e := range entries { // ReadDir sorts by name
+		if !e.IsDir() || seen[e.Name()] {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(serverDir, e.Name(), "level.dat")); err == nil {
+			found = append(found, e.Name())
 		}
 	}
 	return found
 }
 
+// levelName returns level-name from serverDir/server.properties, or "world".
+func levelName(serverDir string) string {
+	data, err := os.ReadFile(filepath.Join(serverDir, "server.properties"))
+	if err != nil {
+		return "world"
+	}
+	name := ""
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if after, ok := strings.CutPrefix(strings.TrimSpace(line), "level-name="); ok {
+			name = strings.TrimSpace(after) // the last one wins, as in Java's Properties
+		}
+	}
+	// A level-name that leaves serverDir is not a directory to back up.
+	if name == "" || name != filepath.Base(name) || name == "." || name == ".." {
+		return "world"
+	}
+	return name
+}
+
 // createTarGz writes dirs (relative to baseDir) into a gzipped tar at dest.
-// The writers are closed explicitly so that a flush failure surfaces as an
-// error instead of silently producing a truncated archive.
-func createTarGz(dest, baseDir string, dirs []string) (err error) {
+func createTarGz(dest, baseDir string, dirs []string) error {
+	return writeGzip(dest, func(w io.Writer) error {
+		tw := tar.NewWriter(w)
+		if err := writeTarEntries(tw, baseDir, dirs); err != nil {
+			_ = tw.Close()
+			return err
+		}
+		if err := tw.Close(); err != nil {
+			return fmt.Errorf("finalizing tar: %w", err)
+		}
+		return nil
+	})
+}
+
+// writeGzip creates dest and gzips into it what fill writes. The writers are
+// closed explicitly so that a flush failure surfaces as an error instead of
+// silently producing a truncated archive.
+func writeGzip(dest string, fill func(io.Writer) error) (err error) {
 	f, err := os.Create(dest)
 	if err != nil {
 		return err
@@ -105,22 +168,13 @@ func createTarGz(dest, baseDir string, dirs []string) (err error) {
 	}()
 
 	gz := gzip.NewWriter(f)
-	tw := tar.NewWriter(gz)
-
-	if err := writeTarEntries(tw, baseDir, dirs); err != nil {
-		_ = tw.Close()
+	if err := fill(gz); err != nil {
 		_ = gz.Close()
 		return err
-	}
-
-	if err := tw.Close(); err != nil {
-		_ = gz.Close()
-		return fmt.Errorf("finalizing tar: %w", err)
 	}
 	if err := gz.Close(); err != nil {
 		return fmt.Errorf("finalizing gzip: %w", err)
 	}
-
 	return nil
 }
 

@@ -161,6 +161,20 @@ mc-dad-server stop
 mc-dad-server backup
 ```
 
+`backup` writes `world_<timestamp>.tar.gz` to `<dir>/backups` and keeps the newest five. In screen mode it archives the world named by `level-name` (with any legacy `_nether` and `_the_end` directories) and every other directory holding a `level.dat`, such as a Multiverse world. In container mode it archives the whole worlds volume (`/minecraft/worlds`). A running container makes the archive itself. For a stopped Podman or Docker container, a throwaway container of the same image reads the volume. Apple's `container` has to be running. If there is nothing to back up, the command fails.
+
+To restore a container backup, stop the server and unpack the archive into the volume:
+
+```bash
+mc-dad-server stop
+podman run --rm -i --network none --volumes-from minecraft --entrypoint tar \
+  localhost/mc-dad-server:latest -xzf - -C /minecraft/worlds \
+  < ~/minecraft-server/backups/world_20261207_040000.tar.gz
+mc-dad-server start
+```
+
+This overwrites the files in the archive but keeps files created since the backup. To return a world exactly to the backup, delete its directory in the volume first.
+
 ## Container Deployment
 
 Run the server in Docker or Podman instead of a bare-metal screen session. The Containerfile uses Eclipse Temurin 25 JRE on Alpine Linux (`25-jre-alpine`, Java 25.0.5.1+2) and includes Geyser 2.12.1 build 1317, Floodgate 2.2.5, Parkour 7.2.8, Multiverse-Core 5.8.2, and WorldEdit 7.4.6. Container builds pin those plugin releases and Paper 26.3 (build 273 or newer). `MC_VERSION=latest` does not follow a newer Paper line. Override `MC_VERSION` at build time only after checking [plugin compatibility](docs/paper-compatibility.md).
