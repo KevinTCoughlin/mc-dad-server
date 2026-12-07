@@ -3,8 +3,10 @@ package console
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -16,11 +18,11 @@ type logReadMsg struct {
 	offset int64
 }
 
-// scanBufInitial is the initial size of the bufio.Scanner buffer for log lines.
+// scanBufInitial is the size of the read buffer for log lines.
 const scanBufInitial = 64 * 1024
 
-// scanBufMax is the maximum token size accepted from a log line. Lines longer
-// than this are split across multiple reads.
+// scanBufMax is the longest unfinished line held back waiting for its newline.
+// A longer one is passed on as it stands.
 const scanBufMax = 1024 * 1024
 
 // tailLog returns a tea.Cmd that waits for the log file to appear, then reads
@@ -89,24 +91,27 @@ func readFromOffset(ctx context.Context, path string, offset int64) tea.Msg {
 			continue
 		}
 
-		scanner := bufio.NewScanner(f)
-		scanner.Buffer(make([]byte, 0, scanBufInitial), scanBufMax)
-		if scanner.Scan() {
-			line := scanner.Text()
-			newOffset, err := f.Seek(0, io.SeekCurrent)
-			if err != nil {
-				_ = f.Close()
-				time.Sleep(100 * time.Millisecond)
-				continue
-			}
+		// Read one line and count its bytes. The file position after a
+		// bufio read is wherever its buffer stopped, often several lines
+		// on, so it cannot be the next offset. A line with no newline yet
+		// is still being written: leave it for a later poll.
+		chunk, err := bufio.NewReaderSize(f, scanBufInitial).ReadBytes('\n')
+		if err == nil {
 			_ = f.Close()
-			return logReadMsg{line: line, offset: newOffset}
+			return logReadMsg{
+				line:   strings.TrimRight(string(chunk), "\r\n"),
+				offset: offset + int64(len(chunk)),
+			}
 		}
-
-		if err := scanner.Err(); err != nil {
+		if !errors.Is(err, io.EOF) {
 			_ = f.Close()
 			time.Sleep(100 * time.Millisecond)
 			continue
+		}
+		if len(chunk) >= scanBufMax {
+			// Over-long line: pass it on in pieces rather than wait forever.
+			_ = f.Close()
+			return logReadMsg{line: string(chunk), offset: offset + int64(len(chunk))}
 		}
 
 		_ = f.Close()

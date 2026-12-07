@@ -3,9 +3,11 @@ package vote
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -41,16 +43,29 @@ func TailLog(ctx context.Context, path string) (<-chan string, error) {
 		defer func() { _ = f.Close() }()
 		defer close(ch)
 
-		scanner := bufio.NewScanner(f)
+		// Not a bufio.Scanner: once a Scanner reaches EOF it never reads
+		// again, and this starts at EOF. A bufio.Reader reads on from the
+		// file each time it is asked, so lines written later are seen.
+		r := bufio.NewReader(f)
+		var pending []byte
 		for {
-			for scanner.Scan() {
+			chunk, err := r.ReadBytes('\n')
+			pending = append(pending, chunk...)
+			if err == nil {
+				line := strings.TrimRight(string(pending), "\r\n")
+				pending = pending[:0]
 				select {
-				case ch <- scanner.Text():
+				case ch <- line:
 				case <-ctx.Done():
 					return
 				}
+				continue
 			}
-			// No more data — wait and retry.
+			if !errors.Is(err, io.EOF) {
+				return
+			}
+			// At the end of what has been written so far. A line without
+			// its newline yet stays in pending until the rest arrives.
 			select {
 			case <-ctx.Done():
 				return
