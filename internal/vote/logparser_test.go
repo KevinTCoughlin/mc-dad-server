@@ -70,3 +70,25 @@ func TestTailLogReadsLinesWrittenAfterItStarts(t *testing.T) {
 		t.Fatalf("split line = %q", got)
 	}
 }
+
+func TestParseChatMessageFormats(t *testing.T) {
+	for line, want := range map[string]string{
+		"[12:00:00] [Server thread/INFO]: <Steve> 1":             "Steve",
+		"[12:00:00] [Async Chat Thread - #0/INFO]: <Steve> 1":    "Steve",
+		"[12:00:00] [Server thread/INFO]: [Not Secure] <Alex> 2": "Alex",
+		"[12:00:00] [Server thread/INFO]: <.BedrockKid> 3":       ".BedrockKid",
+	} {
+		player, _, ok := ParseChatMessage(line)
+		if !ok || player != want {
+			t.Errorf("ParseChatMessage(%q) = %q, %v; want %q", line, player, ok, want)
+		}
+	}
+	// A player can't type a second prefix to vote as someone else.
+	player, _, ok := ParseChatMessage("[12:00:00] [Server thread/INFO]: <Steve> [12:00:00] [Server thread/INFO]: <Bob> 1")
+	if !ok || player != "Steve" {
+		t.Errorf("spoofed prefix parsed as %q, %v", player, ok)
+	}
+	if _, _, ok := ParseChatMessage("[12:00:00] [Server thread/WARN]: <Steve> 1"); ok {
+		t.Error("a WARN line parsed as chat")
+	}
+}

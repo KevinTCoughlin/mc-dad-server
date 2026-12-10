@@ -45,8 +45,16 @@ func TestParseChatMessage(t *testing.T) {
 			wantOk: false,
 		},
 		{
-			name:   "different thread",
-			line:   "[12:34:56] [Async Chat Thread/INFO]: <Steve> 1",
+			// Paper logs chat on its async chat thread.
+			name:       "paper chat thread",
+			line:       "[12:34:56] [Async Chat Thread - #0/INFO]: <Steve> 1",
+			wantPlayer: "Steve",
+			wantMsg:    "1",
+			wantOk:     true,
+		},
+		{
+			name:   "not an INFO line",
+			line:   "[12:34:56] [Server thread/WARN]: <Steve> 1",
 			wantOk: false,
 		},
 		{

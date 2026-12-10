@@ -34,7 +34,8 @@ func RotateParkour(ctx context.Context, serverDir string, mgr ServerManager, out
 	// Read current index
 	currentIndex := 0
 	if data, err := os.ReadFile(stateFile); err == nil {
-		if idx, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
+		// A hand-edited or stale index (5, -1) panicked on maps[currentIndex].
+		if idx, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && idx >= 0 && idx < len(maps) {
 			currentIndex = idx
 		}
 	}

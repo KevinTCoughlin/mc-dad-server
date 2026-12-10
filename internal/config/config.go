@@ -80,7 +80,14 @@ var (
 
 // memoryPattern matches a JVM heap size such as "2G" or "2048M". The suffix is
 // required because computeMemoryMax derives the container memory limit from it.
-var memoryPattern = regexp.MustCompile(`^\d+[MmGg]$`)
+// At most seven digits: a larger value overflowed the container limit computed
+// from it (9223372036854775807G gave -9223372036854775808G).
+// motdEscapes accepts a MOTD whose every backslash starts a \uXXXX escape.
+// server.properties is read by Java's Properties.load: a trailing backslash
+// joined the next property onto the MOTD, and "\user" threw on load.
+var motdEscapes = regexp.MustCompile(`^(?:[^\\]|\\u[0-9A-Fa-f]{4})*$`)
+
+var memoryPattern = regexp.MustCompile(`^[1-9]\d{0,6}[MmGg]$`)
 
 // sessionNamePattern restricts the screen session / container name to
 // characters that are safe to embed in the generated systemd unit, which puts
@@ -135,6 +142,9 @@ func (c *ServerConfig) Validate() error {
 	}
 	if hasControlChars(c.MOTD) {
 		return fmt.Errorf("motd must not contain control characters (newlines would inject server.properties entries)")
+	}
+	if !motdEscapes.MatchString(c.MOTD) {
+		return fmt.Errorf(`motd may use a backslash only in a \uXXXX escape such as \u00a7 (server.properties reads a lone backslash as an escape)`)
 	}
 	if !memoryPattern.MatchString(c.Memory) {
 		return fmt.Errorf("invalid memory %q: must be a number followed by M or G (e.g. 2G, 2048M)", c.Memory)

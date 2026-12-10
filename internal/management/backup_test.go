@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/KevinTCoughlin/mc-dad-server/internal/ui"
@@ -310,6 +311,7 @@ func TestLevelNameRejectsPathsOutsideTheServerDir(t *testing.T) {
 		"level-name=\n":                "world",
 		"level-name=../etc\n":          "world",
 		"level-name=a/b\n":             "world",
+		"level-name=/\n":               "world",
 		"level-name= hub \n":           "hub",
 		"level-name=a\nlevel-name=b\n": "b",
 	} {
@@ -319,6 +321,26 @@ func TestLevelNameRejectsPathsOutsideTheServerDir(t *testing.T) {
 		}
 		if got := levelName(dir); got != want {
 			t.Errorf("levelName(%q) = %q, want %q", props, got, want)
+		}
+	}
+}
+
+func TestRotateParkourIgnoresAnOutOfRangeState(t *testing.T) {
+	for _, state := range []string{"5", "-1", "99999"} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "rotation-state.txt"), []byte(state+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		mgr := &recordingManager{}
+		if err := RotateParkour(context.Background(), dir, mgr, ui.New(false)); err != nil {
+			t.Fatalf("state %s: %v", state, err)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "rotation-state.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(string(data)); got != "1" {
+			t.Errorf("state %s: next index %s, want 1", state, got)
 		}
 	}
 }

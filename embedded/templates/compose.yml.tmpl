@@ -12,7 +12,7 @@ services:
       VERSION: "{{.Version}}"
 {{if .PaperBuild}}      PAPER_BUILD: "{{.PaperBuild}}"
 {{end}}      MEMORY: "{{.Memory}}"
-      MOTD: "{{.MOTD}}"
+      MOTD: {{yq .MOTD}}
       MAX_PLAYERS: "{{.MaxPlayers}}"
       DIFFICULTY: "{{.Difficulty}}"
       MODE: "{{.GameMode}}"

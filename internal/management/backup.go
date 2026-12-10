@@ -132,7 +132,9 @@ func levelName(serverDir string) string {
 		}
 	}
 	// A level-name that leaves serverDir is not a directory to back up.
-	if name == "" || name != filepath.Base(name) || name == "." || name == ".." {
+	// "/" passes the Base check (Base("/") is "/") and made the server
+	// directory itself, backups included, the world to archive.
+	if name == "" || name != filepath.Base(name) || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
 		return "world"
 	}
 	return name

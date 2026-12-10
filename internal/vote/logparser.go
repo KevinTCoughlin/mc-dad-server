@@ -12,8 +12,15 @@ import (
 )
 
 // chatRegex matches Minecraft server log chat lines:
-// [HH:MM:SS] [Server thread/INFO]: <PlayerName> message
-var chatRegex = regexp.MustCompile(`\[[\d:]+\] \[Server thread/INFO\]: <(\w+)> (.+)$`)
+//
+//	[HH:MM:SS] [Server thread/INFO]: <PlayerName> message           (vanilla)
+//	[HH:MM:SS] [Async Chat Thread - #0/INFO]: <PlayerName> message  (Paper)
+//	[HH:MM:SS] [Server thread/INFO]: [Not Secure] <PlayerName> ...  (unsigned chat)
+//
+// Only "Server thread" used to match, so on Paper, the default server type, no
+// vote was ever counted. Names may start with "." (Floodgate's Bedrock
+// prefix). Anchored, so text a player types can never be read as the prefix.
+var chatRegex = regexp.MustCompile(`^\[[\d:]+\] \[[^\]]+/INFO\]: (?:\[Not Secure\] )?<([.\w]+)> (.+)$`)
 
 // ParseChatMessage extracts player name and message from a server log line.
 func ParseChatMessage(line string) (player, message string, ok bool) {
