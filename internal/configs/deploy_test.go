@@ -510,3 +510,22 @@ func TestDeployAppleContainer(t *testing.T) {
 		t.Error("unsubstituted template placeholders")
 	}
 }
+
+func TestDeployComposeQuotesTheMOTD(t *testing.T) {
+	d := setupTestFS(t)
+	dir := t.TempDir()
+	cfg := config.DefaultConfig()
+	cfg.Dir = dir
+	cfg.MOTD = `The "Coughlin" Server \u00a7a`
+
+	if err := d.DeployCompose(cfg, dir); err != nil {
+		t.Fatalf("d.DeployCompose() error: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "compose.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `MOTD: "The \"Coughlin\" Server \\u00a7a"`; !strings.Contains(string(data), want) {
+		t.Errorf("compose.yml lacks %s:\n%s", want, data)
+	}
+}

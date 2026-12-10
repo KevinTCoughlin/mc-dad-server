@@ -87,7 +87,8 @@ func InstallJava(ctx context.Context, runner CommandRunner, plat *Platform, outp
 // javaVersionPattern matches the version number in the first line of both
 // `java --version` ("openjdk 21.0.2 2024-01-16") and the legacy quoted form
 // (`openjdk version "21.0.2"` / `java version "1.8.0_392"`).
-var javaVersionPattern = regexp.MustCompile(`(\d+)(?:\.(\d+))?(?:[._][\w.-]+)?`)
+// [-._]: early-access builds print "25-ea".
+var javaVersionPattern = regexp.MustCompile(`(\d+)(?:\.(\d+))?(?:[-._][\w.-]+)?`)
 
 func javaVersion(ctx context.Context, runner CommandRunner) (int, error) {
 	// `java -version` writes to stderr, which RunWithOutput discards. The

@@ -111,6 +111,21 @@ func TestValidateRejectsInjectableValues(t *testing.T) {
 			wantErr: "motd must not contain control characters",
 		},
 		{
+			name:    "motd ending in a backslash",
+			mutate:  func(c *ServerConfig) { c.MOTD = `Dad\` },
+			wantErr: "motd may use a backslash only",
+		},
+		{
+			name:    "motd with a malformed unicode escape",
+			mutate:  func(c *ServerConfig) { c.MOTD = `Dad\user room` },
+			wantErr: "motd may use a backslash only",
+		},
+		{
+			name:    "memory that overflows the container limit",
+			mutate:  func(c *ServerConfig) { c.Memory = "9223372036854775807G" },
+			wantErr: "invalid memory",
+		},
+		{
 			name:    "dir with newline",
 			mutate:  func(c *ServerConfig) { c.Dir = "/srv/mc\nExecStart=/bin/sh" },
 			wantErr: "server directory must not contain control characters",

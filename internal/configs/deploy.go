@@ -2,6 +2,7 @@ package configs
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -113,6 +114,19 @@ func substituteProperties(content string, cfg *config.ServerConfig) string {
 	return replacer.Replace(content)
 }
 
+// yamlQuote renders s as a YAML double-quoted scalar. A JSON string is one,
+// with every quote, backslash and control character escaped: a MOTD of
+// `The "Coughlin" Server` or `C:\temp` broke or changed compose.yml.
+func yamlQuote(s string) (string, error) {
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(s); err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(b.String(), "\n"), nil
+}
+
 // propertyValue makes a free-form string safe to place on the right-hand side
 // of a server.properties entry. A control character — a newline above all —
 // would end the entry early and let the remainder be read as further
@@ -157,7 +171,7 @@ func (d *Deployer) DeployCompose(cfg *config.ServerConfig, destDir string) error
 		return fmt.Errorf("reading compose.yml template: %w", err)
 	}
 
-	tmpl, err := template.New("compose.yml").Parse(string(data))
+	tmpl, err := template.New("compose.yml").Funcs(template.FuncMap{"yq": yamlQuote}).Parse(string(data))
 	if err != nil {
 		return fmt.Errorf("parsing compose.yml template: %w", err)
 	}

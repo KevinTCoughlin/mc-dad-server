@@ -31,6 +31,11 @@ func TestParseJavaVersion(t *testing.T) {
 			want: 25,
 		},
 		{
+			name: "early access",
+			out:  "openjdk 25-ea 2025-09-16\n",
+			want: 25,
+		},
+		{
 			name: "legacy quoted -version",
 			out:  "openjdk version \"21.0.2\" 2024-01-16\n",
 			want: 21,
