@@ -6,7 +6,7 @@
 # Pinned versions — update these to bump components.
 # Paper stays on 26.3. Minecraft 26.4 snapshot 5 changed the login protocol
 # and is not selected, even when MC_VERSION=latest.
-# WorldEdit 7.4.6, Multiverse-Core 5.8.2, and Geyser 2.12.1 support Paper 26.3.
+# WorldEdit 7.4.6, Multiverse-Core 5.8.2, and Geyser 2.12.2 support Paper 26.3.
 # WorldEdit 7.4.5 and Geyser 2.11.3 do not start on that line.
 ARG MC_VERSION=26.3
 
@@ -28,11 +28,11 @@ RUN apt-get update && \
 WORKDIR /minecraft
 
 # Plugin pins also invalidate the download layer when upstream releases change.
-ARG GEYSER_VERSION=2.12.1
-# Build 1317, channel default. Spigot SHA-256 verified against
-# https://download.geysermc.org/v2/projects/geyser/versions/2.12.1/builds/1317
-# on 3 December 2026: e2c5d55257a52e1c8b840be42626637cc49e0b6995c44719d046a223282b3be3
-ARG GEYSER_BUILD=1317
+ARG GEYSER_VERSION=2.12.2
+# Build 1332, channel default. Spigot SHA-256 verified against
+# https://download.geysermc.org/v2/projects/geyser/versions/2.12.2/builds/1332
+# on 10 December 2026: f70f53b6151619388d1fdc5ddf3df5862480aec790a6a7e084a4958608993199
+ARG GEYSER_BUILD=1332
 ARG FLOODGATE_VERSION=2.2.5
 ARG FLOODGATE_BUILD=141
 ARG PARKOUR_RELEASE_TAG=Parkour-7.2.8-RELEASE.136
