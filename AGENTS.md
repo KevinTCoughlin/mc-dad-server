@@ -10,7 +10,7 @@ MC Dad Server — a single-binary CLI that installs and manages a Minecraft serv
 go build ./cmd/mc-dad-server/          # build
 go test -race ./...                    # test (all packages)
 go vet ./...                           # vet
-golangci-lint run                      # lint (install: just tools — pins v2.15.0 and builds it with this repo's toolchain)
+golangci-lint run                      # lint (install: just tools — pins v2.16.0 and builds it with this repo's toolchain)
 gofumpt -w .                           # format (install: go install mvdan.cc/gofumpt@latest)
 ```
 
