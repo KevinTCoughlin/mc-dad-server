@@ -37,7 +37,7 @@ func resolveContainerMemoryFrom(total uint64, detectErr error, output *ui.UI) (c
 	}
 	output.Info("Container memory limit set to %s from %s of RAM. The JVM heap is %d%% of that limit. Pass --memory to set a fixed heap.", plan.Limit, platform.FormatBytes(total), plan.Percent)
 	if tight {
-		output.Warn("This machine has under 2 GiB of RAM. The container limit is the smallest Paper 26.3 budget, and the JVM will use %d%% of it, so the OS and the heap will both be tight.", plan.Percent)
+		output.Warn("This machine has under 2 GiB of RAM. The container limit is the smallest Paper 26.4 budget, and the JVM will use %d%% of it, so the OS and the heap will both be tight.", plan.Percent)
 	}
 	return plan, nil
 }

@@ -179,7 +179,7 @@ func TestDeployCompose(t *testing.T) {
 	cfg.GameMode = "creative"
 	cfg.GCType = "g1gc"
 	cfg.Whitelist = true
-	cfg.Version = "26.3"
+	cfg.Version = "26.4"
 	cfg.PaperBuild = 237
 
 	if err := d.DeployCompose(cfg, dir); err != nil {
@@ -210,7 +210,7 @@ func TestDeployCompose(t *testing.T) {
 		{"volume mount", "minecraft_data:/data"},
 		{"volume definition", "minecraft_data:"},
 		{"restart policy", "restart: unless-stopped"},
-		{"paper version", `VERSION: "26.3"`},
+		{"paper version", `VERSION: "26.4"`},
 		{"paper build", `PAPER_BUILD: "237"`},
 	}
 	for _, c := range checks {

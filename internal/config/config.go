@@ -62,7 +62,7 @@ func DefaultConfig() *ServerConfig {
 		ChatFilter:   true,
 		EnablePlayit: true,
 		EnableBun:    false,
-		Version:      "26.3",
+		Version:      "26.4",
 		SessionName:  "minecraft",
 		MaxBackups:   5,
 		VoteDuration: 30,

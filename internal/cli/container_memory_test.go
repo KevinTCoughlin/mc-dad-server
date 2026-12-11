@@ -129,7 +129,7 @@ func TestSetupContainerWritesAutoMemory(t *testing.T) {
 		Gamemode:   "survival",
 		GC:         "g1gc",
 		Whitelist:  true,
-		MCVersion:  "26.3",
+		MCVersion:  "26.4",
 	}
 	var buf strings.Builder
 	err := cmd.Run(&Globals{Runtime: "podman"}, platform.NewMockRunner(), ui.NewWriter(&buf, false), repoDeployer(t))
@@ -169,7 +169,7 @@ func TestSetupContainerExplicitMemory(t *testing.T) {
 		Difficulty: "easy",
 		Gamemode:   "creative",
 		GC:         "zgc",
-		MCVersion:  "26.3",
+		MCVersion:  "26.4",
 	}
 	if err := cmd.Run(&Globals{Runtime: "podman"}, platform.NewMockRunner(), ui.NewWriter(&strings.Builder{}, false), repoDeployer(t)); err != nil {
 		t.Fatalf("Run() error = %v", err)
@@ -200,7 +200,7 @@ func TestGenerateComposeAutoMemory(t *testing.T) {
 		Gamemode:   "survival",
 		GC:         "g1gc",
 		Whitelist:  true,
-		MCVersion:  "26.3",
+		MCVersion:  "26.4",
 		Output:     dir,
 	}
 	if err := cmd.Run(nil, platform.NewMockRunner(), ui.NewWriter(&strings.Builder{}, false), repoDeployer(t)); err != nil {

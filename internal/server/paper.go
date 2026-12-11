@@ -24,16 +24,27 @@ const paperUserAgent = "mc-dad-server (https://github.com/KevinTCoughlin/mc-dad-
 var stablePaperVersionPattern = regexp.MustCompile(`^\d+(\.\d+){1,2}$`)
 
 // SupportedPaperVersion is the newest Paper release this installer will
-// download. Minecraft 26.4 snapshot 5 requires explicit login
-// acknowledgement packets, and this project does not migrate to that protocol.
-const SupportedPaperVersion = "26.3"
+// download. Paper marks every 26.4 build ALPHA so far, and the first 26.4 boot
+// upgrades the world irreversibly. See docs/paper-compatibility.md.
+const SupportedPaperVersion = "26.4"
 
-// MinPaperBuild is the oldest Paper 26.3 build a new install will accept.
-// It is the current stable 26.3 build, so installs cannot regress below it.
-// Build 228 calls EntityDamageByBlockEvent for fire damage, build 229 stops a
-// cancelled PotionSplashEvent from extinguishing fire, and build 233 samples
-// the full respawn-radius square. Those fixes are included in this floor.
-const MinPaperBuild = 273
+// MinPaperBuild is the oldest Paper 26.4 build a new install will accept.
+// Build 62 (2026-12-11) is the newest 26.4 build, so installs cannot regress
+// below it. Keep this in sync with PAPER_MIN_BUILD in the Containerfile.
+const MinPaperBuild = 62
+
+// minPaperBuild26_3 is the floor for an explicit --mc-version 26.3. Build 273
+// is the newest stable 26.3 build. It includes build 228 (EntityDamageByBlockEvent
+// for fire damage), 229 (a cancelled PotionSplashEvent no longer puts fire
+// out), and 233 (the full respawn-radius square).
+const minPaperBuild26_3 = 273
+
+// minPaperBuilds maps a Minecraft line to the oldest Paper build accepted on it.
+// Lines not listed (older releases with their own build sequences) have no floor.
+var minPaperBuilds = map[string]int{
+	"26.3":                minPaperBuild26_3,
+	SupportedPaperVersion: MinPaperBuild,
+}
 
 type paperVersionsResponse struct {
 	Versions []struct {
@@ -142,14 +153,15 @@ func validateRequestedPaperVersion(version string) error {
 	return nil
 }
 
-// validatePaperBuild enforces MinPaperBuild on the 26.3 line. Older Minecraft
-// releases use a different build sequence and are not compared against it.
+// validatePaperBuild enforces the build floor for the 26.3 and 26.4 lines.
+// Older Minecraft releases use a different build sequence and are not compared.
 func validatePaperBuild(version string, buildID int) error {
-	if !requiresMinPaperBuild(version) {
+	floor, ok := minPaperBuildFor(version)
+	if !ok {
 		return nil
 	}
-	if buildID < MinPaperBuild {
-		return fmt.Errorf("refusing Paper %s build %d: need build %d or newer", version, buildID, MinPaperBuild)
+	if buildID < floor {
+		return fmt.Errorf("refusing Paper %s build %d: need build %d or newer", version, buildID, floor)
 	}
 	return nil
 }
@@ -171,7 +183,7 @@ func paperLatestVersion(ctx context.Context, apiBase string) (string, error) {
 	}
 
 	// Fill v3 returns versions newest-first, but "latest" is the newest stable
-	// release that is still at or below SupportedPaperVersion. A numeric 26.4
+	// release that is still at or below SupportedPaperVersion. A numeric 26.5
 	// id would match the stable pattern and must not win.
 	var best string
 	sawStable := false
@@ -197,12 +209,15 @@ func paperLatestVersion(ctx context.Context, apiBase string) (string, error) {
 	return "", fmt.Errorf("no Paper version at or below %s found", SupportedPaperVersion)
 }
 
-func requiresMinPaperBuild(version string) bool {
+// minPaperBuildFor returns the build floor for a version such as "26.4" or
+// "26.4.0". A patch release (26.4.1) is a different build sequence.
+func minPaperBuildFor(version string) (int, bool) {
 	parts, ok := parsePaperVersion(version)
-	if !ok || len(parts) < 2 || parts[0] != 26 || parts[1] != 3 {
-		return false
+	if !ok || len(parts) < 2 || (len(parts) == 3 && parts[2] != 0) {
+		return 0, false
 	}
-	return len(parts) < 3 || parts[2] == 0
+	floor, ok := minPaperBuilds[fmt.Sprintf("%d.%d", parts[0], parts[1])]
+	return floor, ok
 }
 
 func paperVersionNewer(a, b string) bool {
