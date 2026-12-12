@@ -8,7 +8,7 @@ const EVENTS: McEventName[] = [
   "playerJoin", "playerLeave", "chat", "playerDeath", "playerAdvancement", "serverStart", "serverStop",
 ];
 
-/** The events one log line produces, without timestamps. */
+/** The events one or more log lines produce, without timestamps. */
 function parse(line: string): Array<Record<string, unknown>> {
   const bus = new EventBus();
   const seen: Array<Record<string, unknown>> = [];
@@ -18,7 +18,10 @@ function parse(line: string): Array<Record<string, unknown>> {
       seen.push({ event, ...rest });
     });
   }
-  new LogParser(bus).parseLine(line.replace(/\n$/, ""));
+  const parser = new LogParser(bus);
+  for (const each of line.replace(/\n$/, "").split("\n")) {
+    parser.parseLine(each);
+  }
   return seen;
 }
 
@@ -35,6 +38,21 @@ describe("LogParser", () => {
     ]);
     expect(parse(logLine('Done (3.214s)! For help, type "help"'))).toEqual([{ event: "serverStart" }]);
     expect(parse(logLine("Stopping the server"))).toEqual([{ event: "serverStop" }]);
+  });
+
+  test("a stop over RCON or by signal: the server logs only \"Stopping server\"", () => {
+    // Copied from a Paper 26.4 log after `stop` was sent over RCON.
+    expect(parse("[09:28:21] [Server thread/INFO]: Stopping server\n[09:28:21] [Server thread/INFO]: Saving players\n"))
+      .toEqual([{ event: "serverStop" }]);
+  });
+
+  test("a stop typed at the console logs two stop lines and is one event", () => {
+    const lines = logLine("Stopping the server") + logLine("Stopping server");
+    expect(parse(lines)).toEqual([{ event: "serverStop" }]);
+    // The next run of the server can stop again.
+    expect(parse(lines + logLine('Done (3.214s)! For help, type "help"') + logLine("Stopping server"))).toEqual([
+      { event: "serverStop" }, { event: "serverStart" }, { event: "serverStop" },
+    ]);
   });
 
   test("chat on Paper: its own thread, and marked not secure", () => {

@@ -45,10 +45,16 @@ const ADVANCEMENT = new RegExp(`^(${NAME}) has made the advancement \\[(.+)\\]$`
 // Server start: "Done (Xs)! For help, type "help""
 const SERVER_START = /^Done \([0-9.]+s\)! For help, type "help"$/;
 
-// Server stop: "Stopping the server" or "Closing Server"
-const SERVER_STOP = /^(Stopping the server|Closing Server)$/;
+// Server stop. "Stopping server" is what the server itself logs on every
+// shutdown. "Stopping the server" is the reply to a `stop` typed at the
+// console, and is not logged when the stop arrives over RCON or as a signal.
+const SERVER_STOP = /^(Stopping server|Stopping the server|Closing Server)$/;
 
 export class LogParser {
+  // One shutdown can log more than one of the stop lines (a `stop` typed at
+  // the console logs two). Only the first is an event.
+  private stopping = false;
+
   constructor(private events: EventBus) {}
 
   parseLine(line: string): void {
@@ -99,12 +105,14 @@ export class LogParser {
 
     // Server start
     if (SERVER_START.test(msg)) {
+      this.stopping = false;
       this.events.emit("serverStart", { timestamp: now });
       return;
     }
 
     // Server stop
-    if (SERVER_STOP.test(msg)) {
+    if (SERVER_STOP.test(msg) && !this.stopping) {
+      this.stopping = true;
       this.events.emit("serverStop", { timestamp: now });
     }
   }
