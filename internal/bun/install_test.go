@@ -7,7 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"testing/fstest"
+
+	mcdadserver "github.com/KevinTCoughlin/mc-dad-server"
 
 	"github.com/KevinTCoughlin/mc-dad-server/internal/config"
 	"github.com/KevinTCoughlin/mc-dad-server/internal/platform"
@@ -82,46 +83,11 @@ func TestInstallBun_NotInstalled(t *testing.T) {
 	}
 }
 
+// setupTestEmbedFS returns a Deployer over the tree the binary embeds, so these tests
+// exercise the files that ship.
 func setupTestEmbedFS(t *testing.T) *Deployer {
 	t.Helper()
-
-	projRoot := findProjectRoot(t)
-	embDir := filepath.Join(projRoot, "embedded")
-
-	fs := make(fstest.MapFS)
-	err := filepath.Walk(embDir, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
-			return err
-		}
-		rel, _ := filepath.Rel(projRoot, path)
-		key := filepath.ToSlash(rel)
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		fs[key] = &fstest.MapFile{Data: data}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("walking embedded dir: %v", err)
-	}
-
-	return NewDeployer(fs)
-}
-
-func findProjectRoot(t *testing.T) string {
-	t.Helper()
-	dir, _ := os.Getwd()
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("could not find project root (go.mod)")
-		}
-		dir = parent
-	}
+	return NewDeployer(mcdadserver.Embedded)
 }
 
 func TestDeployScripts(t *testing.T) {

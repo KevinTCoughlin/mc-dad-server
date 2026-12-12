@@ -1,10 +1,10 @@
 package main
 
 import (
-	"embed"
 	"fmt"
 	"os"
 
+	mcdadserver "github.com/KevinTCoughlin/mc-dad-server"
 	bunpkg "github.com/KevinTCoughlin/mc-dad-server/internal/bun"
 	"github.com/KevinTCoughlin/mc-dad-server/internal/cli"
 	"github.com/KevinTCoughlin/mc-dad-server/internal/configs"
@@ -12,9 +12,6 @@ import (
 	"github.com/KevinTCoughlin/mc-dad-server/internal/ui"
 	"github.com/alecthomas/kong"
 )
-
-//go:embed all:embedded
-var embeddedFS embed.FS
 
 var (
 	version = "dev"
@@ -25,8 +22,8 @@ func main() {
 	var app cli.CLI
 	var runner platform.CommandRunner = platform.NewOSCommandRunner()
 	output := ui.Default()
-	deployer := configs.NewDeployer(embeddedFS)
-	bunDeployer := bunpkg.NewDeployer(embeddedFS)
+	deployer := configs.NewDeployer(mcdadserver.Embedded)
+	bunDeployer := bunpkg.NewDeployer(mcdadserver.Embedded)
 
 	ctx := kong.Parse(&app,
 		kong.Name("mc-dad-server"),
