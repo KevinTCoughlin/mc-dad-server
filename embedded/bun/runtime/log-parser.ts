@@ -3,16 +3,24 @@
 import type { EventBus } from "./events";
 
 // Minecraft log format: [HH:MM:SS] [Thread/LEVEL]: message
-const LOG_PREFIX = /^\[\d{2}:\d{2}:\d{2}\] \[.+?\/INFO\]: /;
+// The thread name cannot hold a "]". Without that limit the prefix could run
+// on into the message of a WARN or ERROR line that contains "/INFO]: ", and
+// the text after it would be parsed as an event.
+const LOG_PREFIX = /^\[\d{2}:\d{2}:\d{2}\] \[[^\]]+\/INFO\]: /;
+
+// A player name. Floodgate puts a "." in front of Bedrock players' names.
+const NAME = "[.\\w]+";
 
 // Player join: "PlayerName joined the game"
-const PLAYER_JOIN = /^(\w+) joined the game$/;
+const PLAYER_JOIN = new RegExp(`^(${NAME}) joined the game$`);
 
 // Player leave: "PlayerName left the game"
-const PLAYER_LEAVE = /^(\w+) left the game$/;
+const PLAYER_LEAVE = new RegExp(`^(${NAME}) left the game$`);
 
-// Chat: "<PlayerName> message"
-const CHAT = /^<(\w+)> (.+)$/;
+// Chat: "<PlayerName> message". The server puts "[Not Secure] " in front of
+// chat that is not signed, which is all chat once a plugin has touched it.
+// dotAll, so that a message holding a Unicode line separator still matches.
+const CHAT = new RegExp(`^(?:\\[Not Secure\\] )?<(${NAME})> (.+)$`, "s");
 
 // Death messages — covers most vanilla death messages.
 // The player name is at the start, followed by a death message verb.
@@ -27,11 +35,12 @@ const DEATH_VERBS = [
   "withered away", "died", "was slain", "was killed",
 ];
 const DEATH_PATTERN = new RegExp(
-  `^(\\w+) (${DEATH_VERBS.join("|")})(.*)$`
+  `^(${NAME}) (${DEATH_VERBS.join("|")})(.*)$`,
+  "s",
 );
 
 // Advancement: "PlayerName has made the advancement [Advancement Name]"
-const ADVANCEMENT = /^(\w+) has made the advancement \[(.+)\]$/;
+const ADVANCEMENT = new RegExp(`^(${NAME}) has made the advancement \\[(.+)\\]$`);
 
 // Server start: "Done (Xs)! For help, type "help""
 const SERVER_START = /^Done \([0-9.]+s\)! For help, type "help"$/;
@@ -43,6 +52,9 @@ export class LogParser {
   constructor(private events: EventBus) {}
 
   parseLine(line: string): void {
+    // A server on Windows ends its log lines with CRLF.
+    if (line.endsWith("\r")) line = line.slice(0, -1);
+
     // Strip the log prefix
     const match = line.match(LOG_PREFIX);
     if (!match) return;

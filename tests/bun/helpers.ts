@@ -1,6 +1,10 @@
 // Test helpers for the Bun sidecar. Everything here listens on 127.0.0.1 and
 // a random high port: the tests must never reach a real server's RCON port.
 
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
 export function packet(id: number, type: number, body: string): Buffer {
   const bodyBuf = Buffer.from(body, "utf-8");
   const size = 4 + 4 + bodyBuf.length + 2;
@@ -130,4 +134,115 @@ export async function waitFor(check: () => boolean | Promise<boolean>, ms = 5000
     await Bun.sleep(20);
   }
   return false;
+}
+
+export const RUNTIME_DIR = resolve(import.meta.dir, "../../embedded/bun/runtime");
+
+/** One line of latest.log. */
+export function logLine(message: string, thread = "Server thread", level = "INFO"): string {
+  return `[12:00:00] [${thread}/${level}]: ${message}\n`;
+}
+
+export interface Sidecar {
+  /** The stand-in server directory (MC_SERVER_DIR). */
+  dir: string;
+  bunDir: string;
+  logPath: string;
+  rcon: FakeRcon;
+  adminUrl: string;
+  proc: ReturnType<typeof Bun.spawn>;
+  output(): string;
+  /** Events the probe script saw, in order, without timestamps. */
+  events(): Array<Record<string, unknown>>;
+  appendLog(text: string | Uint8Array): void;
+  /** Sends SIGTERM, waits for the exit, and returns the exit code. */
+  stop(): Promise<number | null>;
+  cleanup(): void;
+}
+
+/**
+ * Runs the real runtime/index.ts the way start.sh does, from a copy in a
+ * temporary server directory, against a fake RCON server. A probe script
+ * prints every event, and `events()` reads them back.
+ */
+export async function startSidecar(options: { log?: string; env?: Record<string, string> } = {}): Promise<Sidecar> {
+  const dir = mkdtempSync(join(tmpdir(), "mcd-sidecar-"));
+  const bunDir = join(dir, "bun-scripts");
+  mkdirSync(join(bunDir, "scripts"), { recursive: true });
+  mkdirSync(join(dir, "logs"));
+  cpSync(RUNTIME_DIR, join(bunDir, "runtime"), { recursive: true });
+  writeFileSync(
+    join(bunDir, "scripts", "probe.ts"),
+    `declare const mc: any;
+for (const name of ["playerJoin", "playerLeave", "chat", "playerDeath", "playerAdvancement", "serverStart", "serverStop", "rconReady"]) {
+  mc.on(name, (e: any) => console.log("EVENT " + JSON.stringify({ event: name, ...e, timestamp: undefined })));
+}
+`,
+  );
+  const logPath = join(dir, "logs", "latest.log");
+  writeFileSync(logPath, options.log ?? "");
+
+  const rcon = fakeRcon();
+  const adminPort = freePort();
+  const proc = Bun.spawn([process.execPath, "run", "runtime/index.ts"], {
+    cwd: bunDir,
+    // Every port is set: the defaults are a real server's.
+    env: {
+      PATH: process.env.PATH ?? "",
+      HOME: dir,
+      MC_SERVER_DIR: dir,
+      RCON_HOST: "127.0.0.1",
+      RCON_PORT: String(rcon.port),
+      RCON_PASSWORD: "test-password",
+      MC_ADMIN_HOST: "127.0.0.1",
+      MC_ADMIN_PORT: String(adminPort),
+      WEBHOOK_HOST: "127.0.0.1",
+      WEBHOOK_PORT: String(freePort()),
+      ...options.env,
+    },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+
+  let output = "";
+  const collect = async (stream: ReadableStream<Uint8Array>) => {
+    const decoder = new TextDecoder();
+    for await (const chunk of stream) output += decoder.decode(chunk, { stream: true });
+  };
+  void collect(proc.stdout as ReadableStream<Uint8Array>);
+  void collect(proc.stderr as ReadableStream<Uint8Array>);
+
+  const sidecar: Sidecar = {
+    dir,
+    bunDir,
+    logPath,
+    rcon,
+    adminUrl: `http://127.0.0.1:${adminPort}`,
+    proc,
+    output: () => output,
+    events: () =>
+      output
+        .split("\n")
+        .filter((line) => line.startsWith("EVENT "))
+        .map((line) => JSON.parse(line.slice("EVENT ".length))),
+    appendLog: (text) => appendFileSync(logPath, text),
+    async stop() {
+      proc.kill("SIGTERM");
+      return await proc.exited;
+    },
+    cleanup() {
+      proc.kill("SIGKILL");
+      rcon.stop();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+
+  // The log is tailed from its end: wait until the tail has started, or
+  // lines appended now would be skipped.
+  if (!(await waitFor(() => output.includes("Scripting sidecar ready")))) {
+    sidecar.cleanup();
+    throw new Error(`sidecar did not start:\n${output}`);
+  }
+  await Bun.sleep(300);
+  return sidecar;
 }
