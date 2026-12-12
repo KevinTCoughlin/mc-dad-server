@@ -2,6 +2,11 @@
 
 import type { WebhookRoute } from "./types";
 
+// Bun's default limit is 128 MB. Reading a body anywhere near that under the
+// 512 MB memory limit start.sh sets aborts the whole sidecar, so one request
+// to any route could take it down.
+const MAX_BODY_BYTES = 1024 * 1024;
+
 export class WebhookServer {
   private routes: WebhookRoute[] = [];
   private server: ReturnType<typeof Bun.serve> | null = null;
@@ -50,6 +55,7 @@ export class WebhookServer {
     return Bun.serve({
       port,
       hostname,
+      maxRequestBodySize: MAX_BODY_BYTES,
       fetch: async (req) => {
         const url = new URL(req.url);
         const method = req.method.toUpperCase();
