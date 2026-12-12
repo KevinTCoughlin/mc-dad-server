@@ -37,7 +37,6 @@ func TestStartupScriptsEmitJava25Flags(t *testing.T) {
 	scripts := []string{
 		"../../entrypoint.sh",
 		"../../embedded/templates/start.sh.tmpl",
-		"../../cmd/mc-dad-server/embedded/templates/start.sh.tmpl",
 	}
 	for _, path := range scripts {
 		body, err := os.ReadFile(path)

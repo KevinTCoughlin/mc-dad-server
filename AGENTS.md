@@ -19,7 +19,8 @@ Or via justfile: `just build`, `just test`, `just lint`, `just check` (all).
 ## Project Layout
 
 ```
-cmd/mc-dad-server/          Entry point, embedded assets (configs, templates)
+cmd/mc-dad-server/          Entry point
+embedded.go                 go:embed directive for embedded/ (root package mcdadserver)
 internal/
   cli/                      Kong CLI structs and command handlers
     cli.go                  Globals + CLI struct (top-level command tree)
@@ -57,7 +58,7 @@ embedded/bun/               Bun runtime framework (TypeScript) and templates
 - **CLI framework**: Kong (struct tags + dependency injection, no globals)
 - **Dependency injection**: `main.go` creates `runner` (CommandRunner) and `output` (UI), passes them to each command's `Run()` method via Kong bindings
 - **Config**: `config.ServerConfig` is framework-agnostic — built from Kong flags in `InstallCmd.toConfig()`, validated via `cfg.Validate()`
-- **Embedded assets**: `//go:embed all:embedded` in main.go — configs, templates, blocked-words list. The FS is wrapped in `configs.NewDeployer` / `bun.NewDeployer` and injected via Kong, not stored in package state
+- **Embedded assets**: `//go:embed all:embedded` in `embedded.go` at the module root (package `mcdadserver`) — configs, templates, blocked-words list, Bun sidecar. `embedded/` is the only copy; tests use the same `mcdadserver.Embedded` FS the binary ships. The FS is wrapped in `configs.NewDeployer` / `bun.NewDeployer` and injected via Kong, not stored in package state
 - **Version**: Set via ldflags (`-X main.version=... -X main.commit=...`) by goreleaser
 - **Server modes**: `--mode auto|screen|container` — `ServerManager` interface (`management/manager.go`) with `ScreenManager` and `container.Manager` backends. Auto-detection checks for running container first, falls back to screen.
 - **Container runtimes**: `platform.AvailableContainerRuntimes` lists installed runtimes in preference order (Podman > Docker; on macOS Apple `container` first). `--runtime auto` picks whichever one has the container running. Apple `container` returns JSON from `inspect`/`stats` (no Go templates), has no compose, restart policy or HEALTHCHECK, and creates named volumes empty and root-owned. On macOS, `setup-container` writes a launchd agent and run script (`apple-container*.tmpl`), not a Quadlet unit.

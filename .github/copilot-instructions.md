@@ -46,7 +46,8 @@ gofumpt -w .
 
 ## Project Layout
 
-- `cmd/mc-dad-server/` — entry point, embedded assets, templates
+- `cmd/mc-dad-server/` — entry point
+- `embedded.go` — `go:embed` directive for `embedded/` (root package `mcdadserver`)
 - `internal/cli/` — Kong CLI structs and command handlers
 - `internal/config/` — `ServerConfig`, defaults, validation
 - `internal/configs/` — embedded config deployment and start scripts
@@ -71,7 +72,7 @@ gofumpt -w .
 - **Shell-outs**: use `platform.CommandRunner` so commands are testable with `MockRunner`.
 - **User output**: use `ui.UI` so color is auto-detected consistently.
 - **Config**: build `config.ServerConfig` from Kong flags in `InstallCmd.toConfig()`, then validate with `cfg.Validate()`.
-- **Embedded assets**: use `//go:embed all:embedded` in `main.go`.
+- **Embedded assets**: `//go:embed all:embedded` lives in `embedded.go` at the module root. `embedded/` is the only copy.
 - **Versioning**: set `main.version` and `main.commit` via ldflags in goreleaser.
 - **Enum validation**: prefer Kong struct tags; use range validation in `config.Validate()`.
 - **Context**: use `context.Background()` in each command's `Run()` method.

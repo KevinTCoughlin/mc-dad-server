@@ -164,7 +164,6 @@ func TestSystemdTemplatesKeepHardening(t *testing.T) {
 
 	for _, path := range []string{
 		"../../embedded/templates/systemd.service.tmpl",
-		"../../cmd/mc-dad-server/embedded/templates/systemd.service.tmpl",
 	} {
 		body, err := os.ReadFile(path)
 		if err != nil {
