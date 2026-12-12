@@ -5,6 +5,10 @@ cd "$SCRIPT_DIR"
 
 MEMORY="${MC_MEMORY:-{{.Memory}}}"
 GC_TYPE="${MC_GC_TYPE:-{{.GCType}}}"
+# tr, not ${GC_TYPE,,}: macOS runs this script with its own bash 3.2, which
+# has no case-conversion expansions.
+GC_LOWER="$(printf '%s' "$GC_TYPE" | tr '[:upper:]' '[:lower:]')"
+GC_UPPER="$(printf '%s' "$GC_TYPE" | tr '[:lower:]' '[:upper:]')"
 
 # Detect Java
 if [[ -n "${JAVA_HOME:-}" && -x "$JAVA_HOME/bin/java" ]]; then
@@ -19,7 +23,7 @@ JVM_FLAGS=(
     -Xmx"$MEMORY"
 )
 
-if [[ "${GC_TYPE,,}" == "zgc" ]]; then
+if [[ "$GC_LOWER" == "zgc" ]]; then
     # Generational ZGC is the only ZGC mode on Java 25. The ZGenerational
     # flag was removed in JDK 24 and must not be passed.
     JVM_FLAGS+=(
@@ -66,7 +70,9 @@ if [[ -d "$BUN_DIR" ]]; then
     # Extract RCON password at runtime — never written to disk
     RCON_PASS="$(sed -n 's/^rcon\.password=//p' server.properties 2>/dev/null || echo "")"
     (
-        ulimit -v $((512 * 1024))   # 512 MB virtual memory
+        # 512 MB virtual memory. Not every platform can set this limit (macOS
+        # may refuse), and that must not stop the sidecar from starting.
+        ulimit -v $((512 * 1024)) 2>/dev/null || echo "Bun sidecar: no memory limit set (not supported here)"
         ulimit -n 256               # max open file descriptors
         ADMIN_ENV=(
             "MC_ADMIN_HOST=${MC_ADMIN_HOST:-127.0.0.1}"
@@ -75,22 +81,31 @@ if [[ -d "$BUN_DIR" ]]; then
             "MC_SERVER_DIR=$SCRIPT_DIR"
             "RCON_PASSWORD=$RCON_PASS"
         )
-        if [[ -x "$BUN_DIR/mc-dad-admin" ]]; then
-            cd "$BUN_DIR" && env "${ADMIN_ENV[@]}" ./mc-dad-admin
+        cd "$BUN_DIR"
+        # exec, so that $! below is the sidecar and not a shell around it.
+        # Killing the shell would leave the sidecar running.
+        if [[ -x ./mc-dad-admin ]]; then
+            exec env "${ADMIN_ENV[@]}" ./mc-dad-admin
         elif command -v bun &>/dev/null; then
-            cd "$BUN_DIR" && env "${ADMIN_ENV[@]}" bun run runtime/index.ts
+            exec env "${ADMIN_ENV[@]}" bun run runtime/index.ts
         else
             echo "Bun sidecar skipped: no mc-dad-admin binary and bun is not installed"
             exit 0
         fi
     ) &
     BUN_PID=$!
-    cleanup() { kill "$BUN_PID" 2>/dev/null; wait "$BUN_PID" 2>/dev/null; }
+    # cleanup must not fail. Under set -e a failing command in the EXIT trap
+    # replaces the script's exit status, so a clean server stop would look
+    # like a crash and the service would restart it.
+    cleanup() {
+        kill "$BUN_PID" 2>/dev/null || true
+        wait "$BUN_PID" 2>/dev/null || true
+    }
     trap cleanup EXIT INT TERM
 fi
 {{end}}
 
-echo "Starting Minecraft server with ${MEMORY} RAM (${GC_TYPE^^} GC)..."
+echo "Starting Minecraft server with ${MEMORY} RAM (${GC_UPPER} GC)..."
 {{if .EnableBun}}
 "$JAVA_CMD" "${JVM_FLAGS[@]}" -jar server.jar nogui
 {{else}}

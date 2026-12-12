@@ -59,6 +59,9 @@ export class RconClient {
           error(socket, error) {
             authReject(error);
           },
+          connectError(socket, error) {
+            authReject(error);
+          },
           close() {
             self.socket = null;
             self.authenticated = false;
@@ -69,7 +72,9 @@ export class RconClient {
             self.pending.clear();
           },
         },
-      });
+        // A refused or timed-out connection rejects this promise. Left
+        // unhandled, that rejection ends the whole sidecar.
+      }).catch(authReject);
     });
   }
 
