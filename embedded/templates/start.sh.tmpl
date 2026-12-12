@@ -74,10 +74,12 @@ if [[ -d "$BUN_DIR" ]]; then
         # may refuse), and that must not stop the sidecar from starting.
         ulimit -v $((512 * 1024)) 2>/dev/null || echo "Bun sidecar: no memory limit set (not supported here)"
         ulimit -n 256               # max open file descriptors
+        # MC_ADMIN_HOST, MC_ADMIN_PORT and MC_ADMIN_START_CMD are not set
+        # here. A variable in the environment beats bun-scripts/.env, so a
+        # default passed from this script would make the .env setting
+        # useless. Values already in this script's environment still reach
+        # the sidecar.
         ADMIN_ENV=(
-            "MC_ADMIN_HOST=${MC_ADMIN_HOST:-127.0.0.1}"
-            "MC_ADMIN_PORT=${MC_ADMIN_PORT:-8080}"
-            "MC_ADMIN_START_CMD=${MC_ADMIN_START_CMD:-}"
             "MC_SERVER_DIR=$SCRIPT_DIR"
             "RCON_PASSWORD=$RCON_PASS"
         )

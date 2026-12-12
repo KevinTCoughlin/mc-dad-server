@@ -26,7 +26,7 @@ export class AdminControlPlane {
   private serverRunning = false;
   private rconReady = false;
   private started = false;
-  private server: Bun.Server | null = null;
+  private server: ReturnType<typeof Bun.serve> | null = null;
 
   constructor(
     private readonly mc: McServer,
@@ -49,9 +49,15 @@ export class AdminControlPlane {
       this.started = true;
       console.log(`[mc-admin] Dashboard running at http://${this.host}:${this.port}`);
     } catch (error) {
+      // Usually the port is taken. The dashboard is one part of the sidecar:
+      // scripts, stats and the log tail still run without it, so do not
+      // take them down with it.
       this.server = null;
-      console.error(`[mc-admin] Failed to start dashboard on http://${this.host}:${this.port}`, error);
-      throw error;
+      const reason = error instanceof Error ? error.message : String(error);
+      console.error(
+        `[mc-admin] Dashboard could not listen on http://${this.host}:${this.port} (${reason}). ` +
+          `Set MC_ADMIN_PORT in bun-scripts/.env to use another port. Running without the dashboard.`,
+      );
     }
   }
 
