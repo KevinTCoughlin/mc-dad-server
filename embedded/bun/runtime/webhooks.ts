@@ -30,8 +30,25 @@ export class WebhookServer {
       console.warn(`[mc-scripts] WARNING: Webhook binding to non-localhost address: ${hostname}`);
     }
 
-    this.server = Bun.serve({
-      port: resolvedPort,
+    try {
+      this.server = this.serve(hostname, resolvedPort);
+    } catch (err) {
+      // Usually the port is taken. Say how to move it instead of failing the
+      // script that called start().
+      const reason = err instanceof Error ? err.message : String(err);
+      console.error(
+        `[mc-scripts] Webhook server could not listen on ${hostname}:${resolvedPort} (${reason}). ` +
+          `Set WEBHOOK_PORT in bun-scripts/.env to use another port.`,
+      );
+      return;
+    }
+
+    console.log(`[mc-scripts] Webhook server listening on ${hostname}:${resolvedPort}`);
+  }
+
+  private serve(hostname: string, port: number): ReturnType<typeof Bun.serve> {
+    return Bun.serve({
+      port,
       hostname,
       fetch: async (req) => {
         const url = new URL(req.url);
@@ -51,8 +68,6 @@ export class WebhookServer {
         return new Response("Not Found", { status: 404 });
       },
     });
-
-    console.log(`[mc-scripts] Webhook server listening on ${hostname}:${resolvedPort}`);
   }
 
   stop(): void {

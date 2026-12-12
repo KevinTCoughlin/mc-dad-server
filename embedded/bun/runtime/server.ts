@@ -23,6 +23,7 @@ export class McServer {
   private rconPort: number;
   private rconPassword: string;
   private rateLimiter: RateLimiter;
+  private rconConnecting: Promise<boolean> | null = null;
 
   constructor(rconHost: string, rconPort: number, rconPassword: string) {
     this.rconHost = rconHost;
@@ -47,8 +48,19 @@ export class McServer {
 
   // --- RCON API ---
 
-  /** Connect to the Minecraft RCON server with retries. */
-  async connectRcon(maxRetries = 30, delayMs = 2000): Promise<boolean> {
+  /**
+   * Connect to the Minecraft RCON server with retries. Does nothing when
+   * already connected, and joins a run of retries that is still going.
+   */
+  connectRcon(maxRetries = 30, delayMs = 2000): Promise<boolean> {
+    if (this.rcon.isConnected) return Promise.resolve(true);
+    this.rconConnecting ??= this.retryRcon(maxRetries, delayMs).finally(() => {
+      this.rconConnecting = null;
+    });
+    return this.rconConnecting;
+  }
+
+  private async retryRcon(maxRetries: number, delayMs: number): Promise<boolean> {
     for (let i = 1; i <= maxRetries; i++) {
       try {
         await this.rcon.connect();

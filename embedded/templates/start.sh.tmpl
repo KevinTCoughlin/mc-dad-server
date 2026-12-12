@@ -75,17 +75,26 @@ if [[ -d "$BUN_DIR" ]]; then
             "MC_SERVER_DIR=$SCRIPT_DIR"
             "RCON_PASSWORD=$RCON_PASS"
         )
-        if [[ -x "$BUN_DIR/mc-dad-admin" ]]; then
-            cd "$BUN_DIR" && env "${ADMIN_ENV[@]}" ./mc-dad-admin
+        cd "$BUN_DIR"
+        # exec, so that $! below is the sidecar and not a shell around it.
+        # Killing the shell would leave the sidecar running.
+        if [[ -x ./mc-dad-admin ]]; then
+            exec env "${ADMIN_ENV[@]}" ./mc-dad-admin
         elif command -v bun &>/dev/null; then
-            cd "$BUN_DIR" && env "${ADMIN_ENV[@]}" bun run runtime/index.ts
+            exec env "${ADMIN_ENV[@]}" bun run runtime/index.ts
         else
             echo "Bun sidecar skipped: no mc-dad-admin binary and bun is not installed"
             exit 0
         fi
     ) &
     BUN_PID=$!
-    cleanup() { kill "$BUN_PID" 2>/dev/null; wait "$BUN_PID" 2>/dev/null; }
+    # cleanup must not fail. Under set -e a failing command in the EXIT trap
+    # replaces the script's exit status, so a clean server stop would look
+    # like a crash and the service would restart it.
+    cleanup() {
+        kill "$BUN_PID" 2>/dev/null || true
+        wait "$BUN_PID" 2>/dev/null || true
+    }
     trap cleanup EXIT INT TERM
 fi
 {{end}}

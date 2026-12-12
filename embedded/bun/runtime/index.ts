@@ -7,16 +7,23 @@ import { IntegrityChecker } from "./integrity";
 import { StatsStore } from "./stats";
 import { AdminControlPlane } from "./admin";
 import { readdir } from "node:fs/promises";
-import { join, resolve, relative } from "node:path";
+import { dirname, join, resolve, relative } from "node:path";
 
 const RCON_PASSWORD = process.env.RCON_PASSWORD ?? "";
 const RCON_PORT = parseInt(process.env.RCON_PORT ?? "25575", 10);
 const RCON_HOST = process.env.RCON_HOST ?? "127.0.0.1";
-const MC_SERVER_DIR = process.env.MC_SERVER_DIR ?? resolve(import.meta.dir, "../..");
+
+// bun-scripts/, the directory that holds runtime/, scripts/ and the stats
+// database. A `bun build --compile` binary serves its modules from a virtual
+// filesystem (/$bunfs/root, or B:\~BUN\root on Windows), so import.meta.dir
+// is not a place on disk there. The binary is built into bun-scripts/ itself.
+const COMPILED = /^(\/\$bunfs|[A-Za-z]:[\\/]~BUN)([\\/]|$)/.test(import.meta.dir);
+const SIDECAR_DIR = COMPILED ? dirname(process.execPath) : resolve(import.meta.dir, "..");
+const MC_SERVER_DIR = process.env.MC_SERVER_DIR ?? resolve(SIDECAR_DIR, "..");
 
 // Create the mc server instance
 const mc = new McServer(RCON_HOST, RCON_PORT, RCON_PASSWORD);
-const stats = new StatsStore(join(import.meta.dir, "..", "admin.sqlite"));
+const stats = new StatsStore(join(SIDECAR_DIR, "admin.sqlite"));
 const admin = new AdminControlPlane(mc, stats);
 admin.start();
 
@@ -31,7 +38,7 @@ function isPathWithin(filePath: string, baseDir: string): boolean {
 }
 
 // --- Load user scripts ---
-const scriptsDir = join(import.meta.dir, "..", "scripts");
+const scriptsDir = join(SIDECAR_DIR, "scripts");
 const integrity = new IntegrityChecker();
 
 async function loadScripts() {
@@ -145,6 +152,12 @@ async function tailLog() {
 tailLog();
 
 // --- Connect RCON (with retries) ---
+// The sidecar starts before Java, so the first attempts are refused. If the
+// server takes longer to start than the retries last, or is restarted later,
+// connect again when its log says it is up.
+mc.on("serverStart", () => {
+  mc.connectRcon();
+});
 mc.connectRcon();
 
 // --- Graceful shutdown ---

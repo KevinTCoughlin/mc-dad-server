@@ -1,0 +1,105 @@
+//go:build !windows
+
+package configs
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+
+	"github.com/KevinTCoughlin/mc-dad-server/internal/config"
+)
+
+// The Bun start script runs the sidecar beside Java. When Java exits, the
+// script has to stop the sidecar and exit with Java's status: systemd
+// restarts the server on a non-zero exit, so a clean stop must stay 0.
+func TestBunStartScriptStopsSidecarAndKeepsJavaExitStatus(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
+	}
+
+	for _, javaExit := range []int{0, 3} {
+		t.Run(fmt.Sprintf("java exits %d", javaExit), func(t *testing.T) {
+			dir := t.TempDir()
+			cfg := config.DefaultConfig()
+			cfg.Dir = dir
+			cfg.Memory = "1G"
+			cfg.EnableBun = true
+			if err := setupTestFS(t).DeployStartScript(cfg); err != nil {
+				t.Fatalf("DeployStartScript() error: %v", err)
+			}
+
+			pidFile := filepath.Join(dir, "sidecar.pid")
+
+			// A stand-in sidecar that records its PID and then stays up.
+			bunDir := filepath.Join(dir, "bun-scripts")
+			writeScript(t, filepath.Join(bunDir, "mc-dad-admin"),
+				"echo $$ > "+shellQuote(pidFile)+".tmp\n"+
+					"mv "+shellQuote(pidFile)+".tmp "+shellQuote(pidFile)+"\n"+
+					"exec sleep 300\n")
+
+			// A stand-in java that waits for the sidecar, then exits.
+			javaHome := filepath.Join(dir, "jdk")
+			writeScript(t, filepath.Join(javaHome, "bin", "java"),
+				"until [[ -s "+shellQuote(pidFile)+" ]]; do sleep 0.05; done\n"+
+					"exit "+strconv.Itoa(javaExit)+"\n")
+
+			// Output goes to a file, not a pipe: a sidecar that outlives the
+			// script would hold a pipe open and hang the test instead of
+			// failing it.
+			logPath := filepath.Join(dir, "start.log")
+			logFile, err := os.Create(logPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(t.Context(), bash, filepath.Join(dir, "start.sh"))
+			cmd.Env = append(os.Environ(), "JAVA_HOME="+javaHome)
+			cmd.Stdout = logFile
+			cmd.Stderr = logFile
+			runErr := cmd.Run()
+			_ = logFile.Close()
+			out, _ := os.ReadFile(logPath)
+
+			got := 0
+			var exitErr *exec.ExitError
+			if errors.As(runErr, &exitErr) {
+				got = exitErr.ExitCode()
+			} else if runErr != nil {
+				t.Fatalf("running start.sh: %v\n%s", runErr, out)
+			}
+			if got != javaExit {
+				t.Errorf("start.sh exited %d, want java's status %d\n%s", got, javaExit, out)
+			}
+
+			raw, err := os.ReadFile(pidFile)
+			if err != nil {
+				t.Fatalf("sidecar never started: %v\n%s", err, out)
+			}
+			pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+			if err != nil {
+				t.Fatalf("sidecar pid %q: %v", raw, err)
+			}
+			if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+				t.Errorf("sidecar (pid %d) is still running after start.sh exited", pid)
+			}
+		})
+	}
+}
+
+func writeScript(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("#!/usr/bin/env bash\n"+body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
