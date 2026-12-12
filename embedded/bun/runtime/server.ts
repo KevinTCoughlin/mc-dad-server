@@ -10,6 +10,22 @@ import { CommandFilter } from "./command-filter";
 import { RateLimiter } from "./rate-limiter";
 import type { McEventMap, McEventName } from "./types";
 
+/**
+ * A number from the environment. A value that is not a number (a typo, or an
+ * empty `NAME=` line in .env) falls back to the default: passed on as NaN it
+ * makes the rate limiter refuse every command.
+ */
+function envNumber(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined) return fallback;
+  const value = parseInt(raw, 10);
+  if (Number.isNaN(value)) {
+    console.warn(`[mc-scripts] ${name}="${raw}" is not a number, using ${fallback}`);
+    return fallback;
+  }
+  return value;
+}
+
 export class McServer {
   readonly events = new EventBus();
   readonly players: PlayerTracker;
@@ -33,8 +49,8 @@ export class McServer {
     this.players = new PlayerTracker(this.events);
     this.logParser = new LogParser(this.events);
 
-    const rateLimit = parseInt(process.env.RCON_RATE_LIMIT ?? "20", 10);
-    const rateBurst = parseInt(process.env.RCON_RATE_BURST ?? "40", 10);
+    const rateLimit = envNumber("RCON_RATE_LIMIT", 20);
+    const rateBurst = envNumber("RCON_RATE_BURST", 40);
     this.rateLimiter = new RateLimiter(rateLimit, rateBurst);
 
     console.log(`[mc-scripts] Command filter active, blocking: ${this.commandFilter.blockedCommands.join(", ") || "(none)"}`);
