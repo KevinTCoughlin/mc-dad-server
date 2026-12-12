@@ -26,7 +26,7 @@ type SetupContainerCmd struct {
 	Gamemode   string `help:"Game mode" default:"survival" enum:"survival,creative,adventure" name:"gamemode"`
 	GC         string `help:"Garbage collector" default:"g1gc" enum:"g1gc,zgc,G1GC,ZGC" name:"gc"`
 	Whitelist  bool   `help:"Enable whitelist" default:"true" negatable:""`
-	MCVersion  string `help:"Minecraft version. 'latest' is the newest stable Paper release at or below 26.4 (Paper marks 26.4 ALPHA); newer releases are refused." default:"26.4" name:"mc-version"`
+	MCVersion  string `help:"Minecraft version. 'latest' is the newest stable Paper release at or below 26.3. Paper 26.4 (alpha) is installed only when named here; newer releases are refused." default:"26.3" name:"mc-version"`
 }
 
 func (cmd *SetupContainerCmd) toConfig() *config.ServerConfig {
@@ -60,6 +60,9 @@ func (cmd *SetupContainerCmd) Run(globals *Globals, runner platform.CommandRunne
 	applyContainerPlan(cfg, plan)
 	if err := cfg.Validate(); err != nil {
 		return err
+	}
+	if isPaperOptIn(cfg) {
+		warnPaperOptIn(output)
 	}
 
 	home, err := os.UserHomeDir()
@@ -105,7 +108,7 @@ func (cmd *SetupContainerCmd) Run(globals *Globals, runner platform.CommandRunne
 	output.Info("")
 	output.Info("Container setup complete! Next steps:")
 	output.Info("  1. Build the container image:")
-	output.Info("       %s build -t mc-dad-server:latest .", buildRuntime)
+	output.Info("       %s build%s -t mc-dad-server:latest .", buildRuntime, optInBuildArg(cfg))
 	output.Info("  2. Reload systemd and start the service:")
 	output.Info("       systemctl --user daemon-reload")
 	output.Info("       systemctl --user start minecraft")
@@ -136,7 +139,7 @@ func setupAppleContainer(cfg *config.ServerConfig, home, envFile string, output 
 	output.Info("")
 	output.Info("Container setup complete! Next steps:")
 	output.Info("  1. Build the container image (from the mc-dad-server checkout):")
-	output.Info("       container build -t %s .", configs.AppleContainerImage)
+	output.Info("       container build%s -t %s .", optInBuildArg(cfg), configs.AppleContainerImage)
 	output.Info("  2. Load and start the launchd agent:")
 	output.Info("       launchctl bootstrap gui/$(id -u) %s", paths.PlistPath)
 	output.Info("  3. Check status:")

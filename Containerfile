@@ -4,12 +4,13 @@
 # https://github.com/KevinTCoughlin/mc-dad-server
 
 # Pinned versions — update these to bump components.
-# Paper 26.4. Paper marks every 26.4 build ALPHA so far, and the first boot
-# upgrades the world irreversibly; see docs/paper-compatibility.md.
-# Geyser 2.12.2, Floodgate 2.2.5, WorldEdit 7.4.6, and Multiverse-Core 5.8.2
-# are the newest releases and are built for Paper 26.3; none lists 26.4 yet.
-# WorldEdit 7.4.5 and Geyser 2.11.3 do not start on 26.3.
-ARG MC_VERSION=26.4
+# Paper stays on 26.3. Paper 26.4 is ALPHA and is not selected, even when
+# MC_VERSION=latest. It is built only when asked for by name
+# (--build-arg MC_VERSION=26.4); see "Trying Paper 26.4 (alpha)" in
+# docs/paper-compatibility.md first.
+# WorldEdit 7.4.6, Multiverse-Core 5.8.2, and Geyser 2.12.2 support Paper 26.3.
+# WorldEdit 7.4.5 and Geyser 2.11.3 do not start on that line.
+ARG MC_VERSION=26.3
 
 # ---------------------------------------------------------------------------
 # Stage 1: Builder — Downloads Paper JAR + plugins
@@ -100,25 +101,32 @@ RUN validate_sha256() { \
     echo "All plugins downloaded and verified"
 
 # ARG placed here so MC_VERSION changes only bust the Paper download layer.
-# PAPER_MIN_BUILD is the oldest Paper 26.4 build an image accepts: build 62,
-# the newest 26.4 build (ALPHA). Keep this in sync with server.MinPaperBuild.
-# MC_VERSION=26.3 still refuses builds older than 273, the newest stable 26.3
-# build (it includes the fire-damage, splash-potion, and respawn fixes from
-# builds 228, 229, and 233).
+# PAPER_MIN_BUILD is the current stable Paper 26.3 build. Images refuse
+# anything older so they cannot regress. Builds 228, 229, and 233 (fire
+# damage, cancelled splash potions, and the full respawn square) are included.
+# Keep this in sync with server.MinPaperBuild.
+# PAPER_OPT_IN_MIN_BUILD is the oldest Paper 26.4 build an explicit
+# MC_VERSION=26.4 accepts. Keep it in sync with server.MinOptInPaperBuild.
 ARG MC_VERSION
-ARG PAPER_MIN_BUILD=62
+ARG PAPER_MIN_BUILD=273
+ARG PAPER_OPT_IN_MIN_BUILD=62
 
 # Download Paper server JAR via PaperMC Fill v3 API with SHA-256 verification.
-# "latest" means the newest stable release at or below 26.4. Newer numeric ids,
-# snapshots, previews, and release candidates are refused. 26.4 builds older
-# than PAPER_MIN_BUILD are refused. Fill v3 requires a User-Agent header.
+# "latest" means the newest stable release at or below 26.3, so it never picks
+# 26.4. An explicit MC_VERSION=26.4 is accepted with a warning, and its Geyser
+# and Floodgate jars are left out because neither enables on 26.4. Newer ids,
+# snapshots, previews, and release candidates are refused. 26.3 builds older
+# than PAPER_MIN_BUILD and 26.4 builds older than PAPER_OPT_IN_MIN_BUILD are
+# refused. Fill v3 requires a User-Agent header.
 # hadolint ignore=SC2016
 # pipefail comes from the SHELL instruction above. set -o pipefail is not POSIX
 # and Hadolint flags it (SC3040) even though this RUN is bash.
 RUN set -eu && \
     UA="mc-dad-server (https://github.com/KevinTCoughlin/mc-dad-server)" && \
-    SUPPORTED="26.4" && \
+    SUPPORTED="26.3" && \
+    OPT_IN="26.4" && \
     MIN_BUILD="${PAPER_MIN_BUILD}" && \
+    OPT_IN_MIN_BUILD="${PAPER_OPT_IN_MIN_BUILD}" && \
     version_newer() { \
         awk -v a="$1" -v b="$2" 'BEGIN { \
             n = split(a, aa, "."); \
@@ -151,18 +159,26 @@ RUN set -eu && \
         echo "Refusing Paper version ${MC_VER}: snapshots, previews, and release candidates are not installed"; \
         exit 1; \
     } && \
-    if version_newer "$MC_VER" "$SUPPORTED"; then \
-        echo "Refusing Paper ${MC_VER}: newest supported release is ${SUPPORTED}"; \
-        exit 1; \
-    fi && \
+    FLOOR="" && \
+    case "$MC_VER" in \
+        "$SUPPORTED"|"${SUPPORTED}.0") FLOOR="$MIN_BUILD" ;; \
+        "$OPT_IN"|"${OPT_IN}.0") \
+            FLOOR="$OPT_IN_MIN_BUILD"; \
+            echo "WARNING: Paper ${OPT_IN} is an opt-in version. Paper marks every ${OPT_IN} build ALPHA."; \
+            echo "WARNING: The first ${OPT_IN} start upgrades an existing world, and the upgrade cannot be undone. Back up your worlds first."; \
+            echo "WARNING: Every player needs a Minecraft ${OPT_IN} client."; \
+            echo "WARNING: Geyser and Floodgate do not run on ${OPT_IN} yet, so this image has no Bedrock cross-play. Their jars are left out."; \
+            echo "WARNING: See Trying Paper ${OPT_IN} (alpha) in docs/paper-compatibility.md."; \
+            rm -f plugins/Geyser-Spigot.jar plugins/Floodgate-Spigot.jar ;; \
+        *) \
+            if version_newer "$MC_VER" "$SUPPORTED"; then \
+                echo "Refusing Paper ${MC_VER}: newest supported release is ${SUPPORTED} (${OPT_IN} is an alpha opt-in)"; \
+                exit 1; \
+            fi ;; \
+    esac && \
     BUILD_JSON=$(curl -fsSL -H "User-Agent: ${UA}" \
         "https://fill.papermc.io/v3/projects/paper/versions/${MC_VER}/builds/latest") && \
     BUILD_ID=$(echo "$BUILD_JSON" | jq -r '.id') && \
-    FLOOR="" && \
-    case "$MC_VER" in \
-        26.4|26.4.0) FLOOR="$MIN_BUILD" ;; \
-        26.3|26.3.0) FLOOR=273 ;; \
-    esac && \
     case "$FLOOR" in \
         ?*) \
             printf '%s\n' "$BUILD_ID" | grep -qE '^[0-9]+$' || { \
@@ -187,7 +203,7 @@ RUN echo "eula=true" > eula.txt
 
 # ---------------------------------------------------------------------------
 # Stage 2: Runtime — Eclipse Temurin 25 JRE on Alpine Linux.
-# Paper 26.4 requires Java 25. Do not switch this base to Java 21.
+# Paper 26.3 requires Java 25. Do not switch this base to Java 21.
 # ---------------------------------------------------------------------------
 FROM eclipse-temurin:25-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89 AS runtime
 
@@ -216,7 +232,7 @@ COPY --chown=minecraft:minecraft configs/paper-global.yml /minecraft/config/pape
 COPY --chown=minecraft:minecraft configs/paper-world-defaults.yml /minecraft/config/paper-world-defaults.yml
 
 LABEL org.opencontainers.image.title="MC Dad Server" \
-      org.opencontainers.image.description="Containerized Minecraft Paper 26.4 server on Eclipse Temurin 25, with Geyser cross-play, Parkour, and tuned configs" \
+      org.opencontainers.image.description="Containerized Minecraft Paper 26.3 server on Eclipse Temurin 25, with Geyser cross-play, Parkour, and tuned configs" \
       org.opencontainers.image.base.name="eclipse-temurin:25-jre-alpine" \
       org.opencontainers.image.source="https://github.com/KevinTCoughlin/mc-dad-server" \
       org.opencontainers.image.licenses="MIT" \

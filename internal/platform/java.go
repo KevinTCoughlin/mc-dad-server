@@ -10,14 +10,14 @@ import (
 	"github.com/KevinTCoughlin/mc-dad-server/internal/ui"
 )
 
-// MinJavaVersion is the runtime Paper 26.4 requires.
+// MinJavaVersion is the runtime Paper 26.3 requires.
 const MinJavaVersion = 25
 
 // temurin25URL is the manual install page named in the installer message.
 const temurin25URL = "https://adoptium.net/temurin/releases/?version=25"
 
 // previousJavaReleaseURL is the last published release that installs Java 21
-// for Minecraft 1.21-era servers. Paper 26.4 does not run on that JDK.
+// for Minecraft 1.21-era servers. Paper 26.3 does not run on that JDK.
 const previousJavaReleaseURL = "https://github.com/KevinTCoughlin/mc-dad-server/releases/tag/v0.2.0"
 
 // paperJavaRequirement explains why Java 25 is required and how to stay on
@@ -28,7 +28,7 @@ func paperJavaRequirement(found int, foundOK bool) string {
 		have = fmt.Sprintf("This machine has Java %d.", found)
 	}
 	return fmt.Sprintf(
-		"Paper 26.4 requires Java %d (Eclipse Temurin). %s The installer will install Temurin %d from %s. To stay on Java 21 and Minecraft 1.21, use the previous release v0.2.0: %s",
+		"Paper 26.3 requires Java %d (Eclipse Temurin). %s The installer will install Temurin %d from %s. To stay on Java 21 and Minecraft 1.21, use the previous release v0.2.0: %s",
 		MinJavaVersion, have, MinJavaVersion, temurin25URL, previousJavaReleaseURL,
 	)
 }
@@ -41,7 +41,7 @@ func InstallJava(ctx context.Context, runner CommandRunner, plat *Platform, outp
 	if runner.CommandExists("java") {
 		ver, err := javaVersion(ctx, runner)
 		if err == nil && ver >= MinJavaVersion {
-			output.Success("Java %d already installed (Paper 26.4 requires Eclipse Temurin %d+)", ver, MinJavaVersion)
+			output.Success("Java %d already installed (Paper 26.3 requires Eclipse Temurin %d+)", ver, MinJavaVersion)
 			return nil
 		}
 		if err == nil {
@@ -78,7 +78,7 @@ func InstallJava(ctx context.Context, runner CommandRunner, plat *Platform, outp
 		if verErr == nil {
 			got = fmt.Sprintf("Java %d", ver)
 		}
-		return fmt.Errorf("java installation verification failed: Paper 26.4 requires Java %d (Eclipse Temurin) but found %s. Install Temurin %d from %s, or stay on Java 21 and Minecraft 1.21 with v0.2.0: %s", MinJavaVersion, got, MinJavaVersion, temurin25URL, previousJavaReleaseURL)
+		return fmt.Errorf("java installation verification failed: Paper 26.3 requires Java %d (Eclipse Temurin) but found %s. Install Temurin %d from %s, or stay on Java 21 and Minecraft 1.21 with v0.2.0: %s", MinJavaVersion, got, MinJavaVersion, temurin25URL, previousJavaReleaseURL)
 	}
 	output.Success("Java %d installed successfully", ver)
 	return nil

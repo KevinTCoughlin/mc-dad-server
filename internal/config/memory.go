@@ -15,7 +15,7 @@ const (
 	// smallRAM is the point below which a normal headroom reservation would
 	// leave no usable heap. Those machines take a separate, tighter policy.
 	smallRAM = 2 * byteGiB
-	// minSmallHeap is the smallest heap Paper 26.4 can boot. Below 2 GiB of
+	// minSmallHeap is the smallest heap Paper 26.3 can boot. Below 2 GiB of
 	// RAM this leaves the OS very little room, and callers should say so.
 	minSmallHeap = 512 * byteMiB
 	smallStep    = 128 * byteMiB

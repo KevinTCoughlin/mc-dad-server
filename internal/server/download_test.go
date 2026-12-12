@@ -18,11 +18,14 @@ import (
 	"github.com/KevinTCoughlin/mc-dad-server/internal/ui"
 )
 
-func TestDefaultConfigUsesSupportedPaper(t *testing.T) {
+func TestDefaultConfigUsesDefaultPaper(t *testing.T) {
 	t.Parallel()
 
-	if got := config.DefaultConfig().Version; got != SupportedPaperVersion {
-		t.Fatalf("default version = %q, want %s", got, SupportedPaperVersion)
+	if DefaultPaperVersion != "26.3" {
+		t.Fatalf("DefaultPaperVersion = %q, want 26.3", DefaultPaperVersion)
+	}
+	if got := config.DefaultConfig().Version; got != DefaultPaperVersion {
+		t.Fatalf("default version = %q, want %s", got, DefaultPaperVersion)
 	}
 }
 
@@ -244,7 +247,7 @@ func TestPaperDownloadURL_NoDownload(t *testing.T) {
 	}
 }
 
-func TestPaperDownloadURL_LatestCapsAtSupportedRelease(t *testing.T) {
+func TestPaperDownloadURL_LatestCapsAtDefaultRelease(t *testing.T) {
 	t.Parallel()
 
 	mux := http.NewServeMux()
@@ -252,80 +255,99 @@ func TestPaperDownloadURL_LatestCapsAtSupportedRelease(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"versions": []map[string]any{
 				{"version": map[string]any{"id": "26.5"}},
-				{"version": map[string]any{"id": "26.5-snapshot-1"}},
 				{"version": map[string]any{"id": "26.4"}},
-				{"version": map[string]any{"id": "26.4-rc-2"}},
+				{"version": map[string]any{"id": "26.4-snapshot-5"}},
 				{"version": map[string]any{"id": "26.3"}},
+				{"version": map[string]any{"id": "26.2"}},
 			},
 		})
 	})
+	mux.HandleFunc("/v3/projects/paper/versions/26.3/builds/latest", func(w http.ResponseWriter, _ *http.Request) {
+		writePaperBuild(w, MinPaperBuild, fmt.Sprintf("https://fill-data.papermc.io/v1/objects/paper263/paper-26.3-%d.jar", MinPaperBuild))
+	})
+	// 26.4 is listed with a plain numeric id and has an acceptable build, but
+	// it is opt-in: "latest" must not ask for it.
 	mux.HandleFunc("/v3/projects/paper/versions/26.4/builds/latest", func(w http.ResponseWriter, _ *http.Request) {
-		writePaperBuild(w, MinPaperBuild, fmt.Sprintf("https://fill-data.papermc.io/v1/objects/paper264/paper-26.4-%d.jar", MinPaperBuild))
+		t.Error("latest requested a Paper 26.4 build")
+		writePaperBuild(w, MinOptInPaperBuild, fmt.Sprintf("https://fill-data.papermc.io/v1/objects/paper264/paper-26.4-%d.jar", MinOptInPaperBuild))
 	})
 
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	art, err := paperArtifact(context.Background(), "latest", srv.URL+"/v3")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	expected := fmt.Sprintf("https://fill-data.papermc.io/v1/objects/paper264/paper-26.4-%d.jar", MinPaperBuild)
-	if art.URL != expected {
-		t.Fatalf("got %q, want %q", art.URL, expected)
+	for _, version := range []string{"latest", ""} {
+		rel, err := resolvePaperRelease(context.Background(), version, srv.URL+"/v3")
+		if err != nil {
+			t.Fatalf("%q: unexpected error: %v", version, err)
+		}
+		expected := fmt.Sprintf("https://fill-data.papermc.io/v1/objects/paper263/paper-26.3-%d.jar", MinPaperBuild)
+		if rel.Artifact.URL != expected {
+			t.Fatalf("%q: got %q, want %q", version, rel.Artifact.URL, expected)
+		}
+		if rel.Version != "26.3" {
+			t.Fatalf("%q resolved to Paper %s, want 26.3", version, rel.Version)
+		}
 	}
 }
 
 func TestPaperDownloadURL_RejectsNewerRelease(t *testing.T) {
 	t.Parallel()
 
-	_, err := paperArtifact(context.Background(), "26.5", "http://paper.invalid")
-	if err == nil {
-		t.Fatal("expected 26.5 to be refused")
-	}
-	if !strings.Contains(err.Error(), "newest supported release is 26.4") {
-		t.Fatalf("unexpected error: %v", err)
+	for _, version := range []string{"26.5", "26.4.1", "26.10", "27.1"} {
+		_, err := paperArtifact(context.Background(), version, "http://paper.invalid")
+		if err == nil {
+			t.Fatalf("expected %s to be refused", version)
+		}
+		if !strings.Contains(err.Error(), "newest supported release is 26.3") {
+			t.Fatalf("%s: unexpected error: %v", version, err)
+		}
 	}
 }
 
 func TestPaperDownloadURL_RejectsSnapshot(t *testing.T) {
 	t.Parallel()
 
-	_, err := paperArtifact(context.Background(), "26.4-rc-2", "http://paper.invalid")
-	if err == nil {
-		t.Fatal("expected snapshot to be refused")
-	}
-	if !strings.Contains(err.Error(), "snapshots") {
-		t.Fatalf("unexpected error: %v", err)
+	for _, version := range []string{"26.4-snapshot-5", "26.4-rc-1", "26.4-pre-2", "26.5-snapshot-1"} {
+		_, err := paperArtifact(context.Background(), version, "http://paper.invalid")
+		if err == nil {
+			t.Fatalf("expected %s to be refused", version)
+		}
+		if !strings.Contains(err.Error(), "snapshots") {
+			t.Fatalf("%s: unexpected error: %v", version, err)
+		}
 	}
 }
 
-func TestPaperDownloadURL_RejectsBuildBeforeFixes(t *testing.T) {
+func TestPaperDownloadURL_AcceptsExplicitOptIn(t *testing.T) {
 	t.Parallel()
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/v3/projects/paper/versions/26.3/builds/latest", func(w http.ResponseWriter, _ *http.Request) {
-		writePaperBuild(w, 232, "https://fill-data.papermc.io/v1/objects/old/paper-26.3-232.jar")
+	mux.HandleFunc("/v3/projects/paper/versions/26.4/builds/latest", func(w http.ResponseWriter, _ *http.Request) {
+		writePaperBuild(w, MinOptInPaperBuild, fmt.Sprintf("https://fill-data.papermc.io/v1/objects/optin/paper-26.4-%d.jar", MinOptInPaperBuild))
 	})
 
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	_, err := paperArtifact(context.Background(), "26.3", srv.URL+"/v3")
-	if err == nil {
-		t.Fatal("expected build 232 to be refused")
-	}
-	if !strings.Contains(err.Error(), fmt.Sprintf("need build %d", minPaperBuild26_3)) {
+	rel, err := resolvePaperRelease(context.Background(), OptInPaperVersion, srv.URL+"/v3")
+	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+	expected := fmt.Sprintf("https://fill-data.papermc.io/v1/objects/optin/paper-26.4-%d.jar", MinOptInPaperBuild)
+	if rel.Artifact.URL != expected {
+		t.Fatalf("got %q, want %q", rel.Artifact.URL, expected)
+	}
+	if rel.Version != "26.4" || rel.Build != 62 {
+		t.Fatalf("release = %s build %d, want 26.4 build 62", rel.Version, rel.Build)
 	}
 }
 
-func TestPaperDownloadURL_RejectsBuildBelow26_4Floor(t *testing.T) {
+func TestPaperDownloadURL_RejectsBuildBelowOptInFloor(t *testing.T) {
 	t.Parallel()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v3/projects/paper/versions/26.4/builds/latest", func(w http.ResponseWriter, _ *http.Request) {
-		writePaperBuild(w, MinPaperBuild-1, fmt.Sprintf("https://fill-data.papermc.io/v1/objects/old/paper-26.4-%d.jar", MinPaperBuild-1))
+		writePaperBuild(w, 61, "https://fill-data.papermc.io/v1/objects/old/paper-26.4-61.jar")
 	})
 
 	srv := httptest.NewServer(mux)
@@ -333,10 +355,34 @@ func TestPaperDownloadURL_RejectsBuildBelow26_4Floor(t *testing.T) {
 
 	_, err := paperArtifact(context.Background(), "26.4", srv.URL+"/v3")
 	if err == nil {
-		t.Fatalf("expected build %d to be refused", MinPaperBuild-1)
+		t.Fatal("expected 26.4 build 61 to be refused")
 	}
-	if !strings.Contains(err.Error(), fmt.Sprintf("need build %d", MinPaperBuild)) {
+	if !strings.Contains(err.Error(), "need build 62") {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestIsOptInPaperVersion(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		version string
+		want    bool
+	}{
+		{"26.4", true},
+		{"26.4.0", true},
+		{"26.3", false},
+		{"26.4.1", false},
+		{"26.5", false},
+		{"26.4-rc-1", false},
+		{"26.4-snapshot-5", false},
+		{"latest", false},
+		{"", false},
+	}
+	for _, tt := range tests {
+		if got := IsOptInPaperVersion(tt.version); got != tt.want {
+			t.Errorf("IsOptInPaperVersion(%q) = %v, want %v", tt.version, got, tt.want)
+		}
 	}
 }
 
@@ -348,9 +394,11 @@ func TestMinPaperBuildFor(t *testing.T) {
 		floor   int
 		ok      bool
 	}{
-		{"26.4", MinPaperBuild, true},
-		{"26.4.0", MinPaperBuild, true},
-		{"26.3", minPaperBuild26_3, true},
+		{"26.3", 273, true},
+		{"26.3.0", 273, true},
+		{"26.4", 62, true},
+		{"26.4.0", 62, true},
+		{"26.3.1", 0, false},
 		{"26.4.1", 0, false},
 		{"26.2", 0, false},
 		{"1.21.11", 0, false},
@@ -363,26 +411,46 @@ func TestMinPaperBuildFor(t *testing.T) {
 	}
 }
 
-func TestPaperDownloadURL_AcceptsMinimumFixedBuild(t *testing.T) {
+func TestPaperDownloadURL_RejectsBuildBeforeFixes(t *testing.T) {
 	t.Parallel()
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/v3/projects/paper/versions/26.4/builds/latest", func(w http.ResponseWriter, _ *http.Request) {
-		writePaperBuild(w, MinPaperBuild, fmt.Sprintf("https://fill-data.papermc.io/v1/objects/min/paper-26.4-%d.jar", MinPaperBuild))
+	mux.HandleFunc("/v3/projects/paper/versions/26.3/builds/latest", func(w http.ResponseWriter, _ *http.Request) {
+		writePaperBuild(w, 272, "https://fill-data.papermc.io/v1/objects/old/paper-26.3-272.jar")
 	})
 
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	rel, err := resolvePaperRelease(context.Background(), SupportedPaperVersion, srv.URL+"/v3")
+	_, err := paperArtifact(context.Background(), "26.3", srv.URL+"/v3")
+	if err == nil {
+		t.Fatal("expected 26.3 build 272 to be refused")
+	}
+	if !strings.Contains(err.Error(), "need build 273") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestPaperDownloadURL_AcceptsMinimumFixedBuild(t *testing.T) {
+	t.Parallel()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v3/projects/paper/versions/26.3/builds/latest", func(w http.ResponseWriter, _ *http.Request) {
+		writePaperBuild(w, MinPaperBuild, fmt.Sprintf("https://fill-data.papermc.io/v1/objects/min/paper-26.3-%d.jar", MinPaperBuild))
+	})
+
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	rel, err := resolvePaperRelease(context.Background(), DefaultPaperVersion, srv.URL+"/v3")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	expected := fmt.Sprintf("https://fill-data.papermc.io/v1/objects/min/paper-26.4-%d.jar", MinPaperBuild)
+	expected := fmt.Sprintf("https://fill-data.papermc.io/v1/objects/min/paper-26.3-%d.jar", MinPaperBuild)
 	if rel.Artifact.URL != expected {
 		t.Fatalf("got %q, want %q", rel.Artifact.URL, expected)
 	}
-	if rel.Version != SupportedPaperVersion || rel.Build != MinPaperBuild {
+	if rel.Version != DefaultPaperVersion || rel.Build != MinPaperBuild {
 		t.Fatalf("release = %+v", rel)
 	}
 }
@@ -394,8 +462,8 @@ func TestPaperDownloadURL_NoSupportedVersion(t *testing.T) {
 	mux.HandleFunc("/v3/projects/paper/versions", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"versions": []map[string]any{
-				{"version": map[string]any{"id": "26.5"}},
-				{"version": map[string]any{"id": "26.5-snapshot-1"}},
+				{"version": map[string]any{"id": "26.4"}},
+				{"version": map[string]any{"id": "26.4-snapshot-5"}},
 			},
 		})
 	})
@@ -405,9 +473,9 @@ func TestPaperDownloadURL_NoSupportedVersion(t *testing.T) {
 
 	_, err := paperArtifact(context.Background(), "latest", srv.URL+"/v3")
 	if err == nil {
-		t.Fatal("expected error when every version is newer than 26.4")
+		t.Fatal("expected error when every version is newer than 26.3")
 	}
-	if !strings.Contains(err.Error(), "no Paper version at or below 26.4") {
+	if !strings.Contains(err.Error(), "no Paper version at or below 26.3") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -441,7 +509,7 @@ func TestComparePaperVersions(t *testing.T) {
 	}
 }
 
-func TestContainerPinsMatchSupportedPaper(t *testing.T) {
+func TestContainerPinsMatchDefaultPaper(t *testing.T) {
 	t.Parallel()
 
 	root := filepath.Join("..", "..")
@@ -455,8 +523,11 @@ func TestContainerPinsMatchSupportedPaper(t *testing.T) {
 	}
 	text := string(container)
 	for _, want := range []string{
-		"ARG MC_VERSION=" + SupportedPaperVersion,
+		"ARG MC_VERSION=" + DefaultPaperVersion,
 		fmt.Sprintf("ARG PAPER_MIN_BUILD=%d", MinPaperBuild),
+		fmt.Sprintf("ARG PAPER_OPT_IN_MIN_BUILD=%d", MinOptInPaperBuild),
+		fmt.Sprintf("SUPPORTED=%q", DefaultPaperVersion),
+		fmt.Sprintf("OPT_IN=%q", OptInPaperVersion),
 		"ARG GEYSER_VERSION=2.12.2",
 		"ARG GEYSER_BUILD=1333",
 		"ARG MULTIVERSE_VERSION=5.8.2",
@@ -467,8 +538,8 @@ func TestContainerPinsMatchSupportedPaper(t *testing.T) {
 			t.Errorf("Containerfile missing %q", want)
 		}
 	}
-	if !strings.Contains(string(compose), "MC_VERSION: \"${MC_VERSION:-"+SupportedPaperVersion+"}\"") {
-		t.Errorf("compose.yml default MC_VERSION is not %s", SupportedPaperVersion)
+	if !strings.Contains(string(compose), "MC_VERSION: \"${MC_VERSION:-"+DefaultPaperVersion+"}\"") {
+		t.Errorf("compose.yml default MC_VERSION is not %s", DefaultPaperVersion)
 	}
 }
 

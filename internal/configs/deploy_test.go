@@ -179,7 +179,7 @@ func TestDeployCompose(t *testing.T) {
 	cfg.GameMode = "creative"
 	cfg.GCType = "g1gc"
 	cfg.Whitelist = true
-	cfg.Version = "26.4"
+	cfg.Version = "26.3"
 	cfg.PaperBuild = 237
 
 	if err := d.DeployCompose(cfg, dir); err != nil {
@@ -210,12 +210,46 @@ func TestDeployCompose(t *testing.T) {
 		{"volume mount", "minecraft_data:/data"},
 		{"volume definition", "minecraft_data:"},
 		{"restart policy", "restart: unless-stopped"},
-		{"paper version", `VERSION: "26.4"`},
+		{"paper version", `VERSION: "26.3"`},
 		{"paper build", `PAPER_BUILD: "237"`},
 	}
 	for _, c := range checks {
 		if !strings.Contains(content, c.want) {
 			t.Errorf("compose.yml missing %s (%q)", c.desc, c.want)
+		}
+	}
+}
+
+func TestDeployComposePaperChannel(t *testing.T) {
+	d := setupTestFS(t)
+
+	render := func(experimental bool) string {
+		t.Helper()
+		dir := t.TempDir()
+		cfg := config.DefaultConfig()
+		cfg.Dir = dir
+		cfg.Memory = "4G"
+		cfg.ServerType = "paper"
+		cfg.Version = "26.4"
+		cfg.PaperBuild = 62
+		cfg.PaperExperimental = experimental
+		if err := d.DeployCompose(cfg, dir); err != nil {
+			t.Fatalf("d.DeployCompose() error: %v", err)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "compose.yml"))
+		if err != nil {
+			t.Fatalf("reading compose.yml: %v", err)
+		}
+		return string(data)
+	}
+
+	if got := render(false); strings.Contains(got, "PAPER_CHANNEL") {
+		t.Errorf("compose.yml sets PAPER_CHANNEL without an alpha build:\n%s", got)
+	}
+	got := render(true)
+	for _, want := range []string{`PAPER_BUILD: "62"`, `PAPER_CHANNEL: "experimental"`, `MEMORY: "4G"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("compose.yml missing %q:\n%s", want, got)
 		}
 	}
 }

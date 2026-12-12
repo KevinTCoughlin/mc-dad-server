@@ -21,6 +21,9 @@ type InstallSummary struct {
 	BunEnabled   bool
 	LicenseLabel string
 	InitSystem   string
+	// NoBedrock is set when Geyser and Floodgate were left out, so the
+	// summary does not promise Bedrock cross-play.
+	NoBedrock bool
 }
 
 // PrintInstallSummary displays the completion summary after install.
@@ -36,7 +39,7 @@ func (u *UI) PrintInstallSummary(s *InstallSummary) {
 	fmt.Printf("  %s  %s\n", u.Bold("Server Directory:"), s.ServerDir)
 	fmt.Printf("  %s       %s\n", u.Bold("Server Type:"), s.ServerType)
 	fmt.Printf("  %s              %d (Java)\n", u.Bold("Port:"), s.Port)
-	if s.ServerType == "paper" {
+	if s.ServerType == "paper" && !s.NoBedrock {
 		fmt.Printf("  %s     %d (Geyser)\n", u.Bold("Bedrock Port:"), s.BedrockPort)
 	}
 	fmt.Printf("  %s            %s\n", u.Bold("Memory:"), s.Memory)
@@ -49,7 +52,9 @@ func (u *UI) PrintInstallSummary(s *InstallSummary) {
 
 	if s.ServerType == "paper" {
 		fmt.Println(u.colorize(colorCyan+colorBold, "  Plugins Installed:"))
-		fmt.Println("    Geyser + Floodgate  (Bedrock cross-play)")
+		if !s.NoBedrock {
+			fmt.Println("    Geyser + Floodgate  (Bedrock cross-play)")
+		}
 		fmt.Println("    Parkour             (obstacle courses)")
 		fmt.Println("    WorldEdit           (fast building)")
 		fmt.Println("    Multiverse-Core     (multiple worlds)")
@@ -69,8 +74,12 @@ func (u *UI) PrintInstallSummary(s *InstallSummary) {
 
 	if s.ServerType == "paper" {
 		fmt.Println(u.colorize(colorCyan+colorBold, "  Bedrock Cross-Play (iPad/Switch/Phone):"))
-		fmt.Printf("    Kids on Bedrock connect to your IP on port %s\n", u.Bold(fmt.Sprintf("%d", s.BedrockPort)))
-		fmt.Println("    No Minecraft Java account needed (Floodgate)")
+		if s.NoBedrock {
+			fmt.Println("    Not available: Geyser and Floodgate do not run on this Paper version yet")
+		} else {
+			fmt.Printf("    Kids on Bedrock connect to your IP on port %s\n", u.Bold(fmt.Sprintf("%d", s.BedrockPort)))
+			fmt.Println("    No Minecraft Java account needed (Floodgate)")
+		}
 		fmt.Println()
 		fmt.Println(u.colorize(colorCyan+colorBold, "  Parkour Setup (first time):"))
 		fmt.Printf("    %s\n", u.Bold("mc-dad-server setup-parkour"))

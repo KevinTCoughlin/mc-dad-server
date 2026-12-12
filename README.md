@@ -13,7 +13,9 @@ One binary, zero fuss. Run `mc-dad-server install` for a bare-metal server, or u
 
 ## Requirements
 
-This release runs **Paper 26.4** on **Java 25** (Eclipse Temurin). Paper marks 26.4 ALPHA, the first 26.4 boot upgrades an existing world irreversibly, and every player needs a 26.4 client. Geyser and Floodgate have no 26.4 build yet, so Bedrock cross-play is off until they do; see [Paper compatibility](docs/paper-compatibility.md). The installer reads `java --version`. When Java is missing or older than 25, it says so and installs Temurin 25.
+This release runs **Paper 26.3** on **Java 25** (Eclipse Temurin). The installer reads `java --version`. When Java is missing or older than 25, it says so and installs Temurin 25.
+
+Paper 26.4 is an opt-in alpha (`--mc-version 26.4`). It upgrades the world irreversibly, needs 26.4 clients, and has no Bedrock cross-play yet. Read [Trying Paper 26.4 (alpha)](docs/paper-compatibility.md#trying-paper-264-alpha) first.
 
 Java 21 and Minecraft 1.21 stay on the previous release, [v0.2.0](https://github.com/KevinTCoughlin/mc-dad-server/releases/tag/v0.2.0). That release installs Temurin 21. It does not run Paper 26.3.
 
@@ -76,8 +78,8 @@ Plus battle-tested PaperMC configs (bukkit.yml, spigot.yml, paper-global.yml) tu
 
 ## What It Does
 
-- Installs Adoptium Temurin Java 25+ (required by Paper 26.4)
-- Downloads Paper 26.4, build 62 or newer (optimized, fast, plugin-ready)
+- Installs Adoptium Temurin Java 25+ (required by Paper 26.3)
+- Downloads Paper 26.3, build 273 or newer (optimized, fast, plugin-ready)
 - Deploys tuned server configs from a battle-tested PaperMC server
 - Downloads and installs plugins (Geyser, Parkour, WorldEdit, Multiverse, ChatSentry)
 - Sets up start script with GC selection (G1GC or ZGC)
@@ -130,7 +132,7 @@ mc-dad-server install \
 | `--motd` | `Dads Minecraft Server` | Message of the day |
 | `--playit` | `true` | Set up playit.gg tunnel (`--no-playit` to skip) |
 | `--chat-filter` | `true` | Install chat filter plugin (`--no-chat-filter` to skip) |
-| `--mc-version` | `26.4` | Minecraft version. `latest` stays on the newest release at or below 26.4. Newer releases and snapshots are refused. `26.3` still installs build 273 or newer. |
+| `--mc-version` | `26.3` | Minecraft version. `latest` stays on the newest stable release at or below 26.3. `26.4` is an [alpha opt-in](docs/paper-compatibility.md#trying-paper-264-alpha). Newer releases and snapshots are refused. |
 | `--experimental-bun` | `false` | Enable [TypeScript/JS scripting sidecar](docs/scripting.md) |
 
 ### Global Flags
@@ -177,7 +179,7 @@ This overwrites the files in the archive but keeps files created since the backu
 
 ## Container Deployment
 
-Run the server in Docker or Podman instead of a bare-metal screen session. The Containerfile uses Eclipse Temurin 25 JRE on Alpine Linux (`25-jre-alpine`, Java 25.0.5.1+2) and includes Geyser 2.12.2 build 1333, Floodgate 2.2.5, Parkour 7.2.8, Multiverse-Core 5.8.2, and WorldEdit 7.4.6. Container builds pin those plugin releases and Paper 26.4 (build 62 or newer). On Paper 26.4, Geyser 2.12.2 and Floodgate 2.2.5 fail to enable, so the image has no Bedrock cross-play until both ship 26.4 builds. `MC_VERSION=latest` does not follow a newer Paper line. Override `MC_VERSION` at build time only after checking [plugin compatibility](docs/paper-compatibility.md).
+Run the server in Docker or Podman instead of a bare-metal screen session. The Containerfile uses Eclipse Temurin 25 JRE on Alpine Linux (`25-jre-alpine`, Java 25.0.5.1+2) and includes Geyser 2.12.2 build 1333, Floodgate 2.2.5, Parkour 7.2.8, Multiverse-Core 5.8.2, and WorldEdit 7.4.6. Container builds pin those plugin releases and Paper 26.3 (build 273 or newer). `MC_VERSION=latest` does not follow a newer Paper line. Override `MC_VERSION` at build time only after checking [plugin compatibility](docs/paper-compatibility.md).
 
 ```bash
 # Build and start with Podman Compose
@@ -204,7 +206,7 @@ podman logs -f minecraft          # follow server logs
 | `PORT` | `25565` | Minecraft server port |
 | `RCON_PORT` | `25575` | RCON port (localhost only) |
 | `RCON_PASSWORD` | required | RCON password (generate one with `openssl rand -base64 24`) |
-| `MC_VERSION` | `26.4` | Minecraft version to download. Snapshots and releases newer than 26.4 are refused. |
+| `MC_VERSION` | `26.3` | Minecraft version to download. `26.4` is an [alpha opt-in](docs/paper-compatibility.md#trying-paper-264-alpha). Newer releases and snapshots are refused. |
 
 ### Systemd Integration (Quadlet)
 
@@ -406,7 +408,7 @@ Yes! Use `podman compose up -d` (or `docker compose up -d`). The CLI auto-detect
 Systemd will auto-restart it. Backups run daily at 4 AM. In container mode, Podman/Docker restarts the container automatically.
 
 **Q: What Java does it install?**
-Eclipse Temurin 25. Paper 26.4 requires it, on bare metal and in the `eclipse-temurin:25-jre-alpine` image. If `java --version` is missing or older than 25, the installer explains that and installs Temurin 25. To stay on Java 21 and Minecraft 1.21, use [v0.2.0](https://github.com/KevinTCoughlin/mc-dad-server/releases/tag/v0.2.0).
+Eclipse Temurin 25. Paper 26.3 requires it, on bare metal and in the `eclipse-temurin:25-jre-alpine` image. If `java --version` is missing or older than 25, the installer explains that and installs Temurin 25. To stay on Java 21 and Minecraft 1.21, use [v0.2.0](https://github.com/KevinTCoughlin/mc-dad-server/releases/tag/v0.2.0).
 
 ## Uninstall
 

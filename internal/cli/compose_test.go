@@ -11,7 +11,7 @@ import (
 func TestGenerateComposeRejectsUnsupportedPaper(t *testing.T) {
 	t.Parallel()
 
-	for _, version := range []string{"26.5", "26.4-rc-2"} {
+	for _, version := range []string{"26.5", "26.4.1", "26.4-rc-1", "26.4-snapshot-5"} {
 		t.Run(version, func(t *testing.T) {
 			t.Parallel()
 

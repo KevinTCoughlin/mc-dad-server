@@ -23,28 +23,30 @@ const paperUserAgent = "mc-dad-server (https://github.com/KevinTCoughlin/mc-dad-
 
 var stablePaperVersionPattern = regexp.MustCompile(`^\d+(\.\d+){1,2}$`)
 
-// SupportedPaperVersion is the newest Paper release this installer will
-// download. Paper marks every 26.4 build ALPHA so far, and the first 26.4 boot
-// upgrades the world irreversibly. See docs/paper-compatibility.md.
-const SupportedPaperVersion = "26.4"
+// DefaultPaperVersion is the Paper release a new install uses. It is the
+// --mc-version default and the ceiling for "latest": "latest" resolves to the
+// newest stable release at or below it and never to a newer line.
+const DefaultPaperVersion = "26.3"
 
-// MinPaperBuild is the oldest Paper 26.4 build a new install will accept.
-// Build 62 (2026-12-11) is the newest 26.4 build, so installs cannot regress
-// below it. Keep this in sync with PAPER_MIN_BUILD in the Containerfile.
-const MinPaperBuild = 62
+// MinPaperBuild is the oldest Paper 26.3 build a new install will accept.
+// It is the current stable 26.3 build, so installs cannot regress below it.
+// Build 228 calls EntityDamageByBlockEvent for fire damage, build 229 stops a
+// cancelled PotionSplashEvent from extinguishing fire, and build 233 samples
+// the full respawn-radius square. Those fixes are included in this floor.
+// Keep this in sync with PAPER_MIN_BUILD in the Containerfile.
+const MinPaperBuild = 273
 
-// minPaperBuild26_3 is the floor for an explicit --mc-version 26.3. Build 273
-// is the newest stable 26.3 build. It includes build 228 (EntityDamageByBlockEvent
-// for fire damage), 229 (a cancelled PotionSplashEvent no longer puts fire
-// out), and 233 (the full respawn-radius square).
-const minPaperBuild26_3 = 273
+// OptInPaperVersion is a release newer than DefaultPaperVersion that is
+// installed only when it is named explicitly (--mc-version 26.4). Paper marks
+// every 26.4 build ALPHA, the first 26.4 boot upgrades the world irreversibly,
+// and Geyser and Floodgate do not run on it yet. See
+// docs/paper-compatibility.md.
+const OptInPaperVersion = "26.4"
 
-// minPaperBuilds maps a Minecraft line to the oldest Paper build accepted on it.
-// Lines not listed (older releases with their own build sequences) have no floor.
-var minPaperBuilds = map[string]int{
-	"26.3":                minPaperBuild26_3,
-	SupportedPaperVersion: MinPaperBuild,
-}
+// MinOptInPaperBuild is the oldest Paper 26.4 build an explicit request will
+// accept. Build 62 (2026-12-11) is the build this project boot-tested. Keep
+// this in sync with PAPER_OPT_IN_MIN_BUILD in the Containerfile.
+const MinOptInPaperBuild = 62
 
 type paperVersionsResponse struct {
 	Versions []struct {
@@ -84,7 +86,8 @@ func PaperArtifact(ctx context.Context, version string) (Artifact, error) {
 }
 
 // ResolvePaperRelease selects the Paper version and build a new install may use.
-// "latest" is the newest stable release at or below SupportedPaperVersion.
+// "latest" is the newest stable release at or below DefaultPaperVersion.
+// OptInPaperVersion is accepted only when it is named explicitly.
 func ResolvePaperRelease(ctx context.Context, version string) (PaperRelease, error) {
 	return resolvePaperRelease(ctx, version, defaultPaperAPIBase)
 }
@@ -142,15 +145,23 @@ func resolvePaperRelease(ctx context.Context, version, apiBase string) (PaperRel
 }
 
 // validateRequestedPaperVersion rejects snapshots and anything newer than
-// SupportedPaperVersion before the installer contacts the build endpoint.
+// DefaultPaperVersion, except OptInPaperVersion, before the installer contacts
+// the build endpoint.
 func validateRequestedPaperVersion(version string) error {
 	if !isStablePaperVersion(version) {
 		return fmt.Errorf("refusing Paper version %q: snapshots, previews, and release candidates are not installed", version)
 	}
-	if paperVersionNewer(version, SupportedPaperVersion) {
-		return fmt.Errorf("refusing Paper version %q: newest supported release is %s", version, SupportedPaperVersion)
+	if paperVersionNewer(version, DefaultPaperVersion) && !IsOptInPaperVersion(version) {
+		return fmt.Errorf("refusing Paper version %q: newest supported release is %s (%s is an alpha opt-in)", version, DefaultPaperVersion, OptInPaperVersion)
 	}
 	return nil
+}
+
+// IsOptInPaperVersion reports whether version names OptInPaperVersion ("26.4"
+// or "26.4.0"). Callers use it to print the alpha warning before installing.
+func IsOptInPaperVersion(version string) bool {
+	line, ok := paperLine(version)
+	return ok && line == OptInPaperVersion
 }
 
 // validatePaperBuild enforces the build floor for the 26.3 and 26.4 lines.
@@ -183,8 +194,8 @@ func paperLatestVersion(ctx context.Context, apiBase string) (string, error) {
 	}
 
 	// Fill v3 returns versions newest-first, but "latest" is the newest stable
-	// release that is still at or below SupportedPaperVersion. A numeric 26.5
-	// id would match the stable pattern and must not win.
+	// release that is still at or below DefaultPaperVersion. A numeric 26.4
+	// id matches the stable pattern and must not win: 26.4 is opt-in only.
 	var best string
 	sawStable := false
 	for _, version := range resp.Versions {
@@ -193,7 +204,7 @@ func paperLatestVersion(ctx context.Context, apiBase string) (string, error) {
 			continue
 		}
 		sawStable = true
-		if paperVersionNewer(id, SupportedPaperVersion) {
+		if paperVersionNewer(id, DefaultPaperVersion) {
 			continue
 		}
 		if best == "" || paperVersionNewer(id, best) {
@@ -206,18 +217,36 @@ func paperLatestVersion(ctx context.Context, apiBase string) (string, error) {
 	if !sawStable {
 		return "", fmt.Errorf("no stable Paper versions found")
 	}
-	return "", fmt.Errorf("no Paper version at or below %s found", SupportedPaperVersion)
+	return "", fmt.Errorf("no Paper version at or below %s found", DefaultPaperVersion)
 }
 
-// minPaperBuildFor returns the build floor for a version such as "26.4" or
-// "26.4.0". A patch release (26.4.1) is a different build sequence.
+// minPaperBuildFor returns the oldest Paper build accepted for a version such
+// as "26.4" or "26.4.0". Each line has its own floor. Older releases use
+// different build sequences and have none.
 func minPaperBuildFor(version string) (int, bool) {
-	parts, ok := parsePaperVersion(version)
-	if !ok || len(parts) < 2 || (len(parts) == 3 && parts[2] != 0) {
+	line, ok := paperLine(version)
+	if !ok {
 		return 0, false
 	}
-	floor, ok := minPaperBuilds[fmt.Sprintf("%d.%d", parts[0], parts[1])]
-	return floor, ok
+	switch line {
+	case DefaultPaperVersion:
+		return MinPaperBuild, true
+	case OptInPaperVersion:
+		return MinOptInPaperBuild, true
+	default:
+		return 0, false
+	}
+}
+
+// paperLine returns the major.minor line of a first release: "26.4" for
+// "26.4" and "26.4.0". A patch release (26.4.1) is a different build sequence
+// and has no line here.
+func paperLine(version string) (string, bool) {
+	parts, ok := parsePaperVersion(version)
+	if !ok || len(parts) < 2 || (len(parts) == 3 && parts[2] != 0) {
+		return "", false
+	}
+	return fmt.Sprintf("%d.%d", parts[0], parts[1]), true
 }
 
 func paperVersionNewer(a, b string) bool {

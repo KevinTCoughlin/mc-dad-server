@@ -41,6 +41,10 @@ type ServerConfig struct {
 	// ContainerLimit. Memory stays a sized value so Validate still accepts it.
 	HeapPercent int `json:"-"`
 
+	// PaperExperimental makes generate-compose ask the server image for
+	// Paper's experimental channel, which is where alpha builds are published.
+	PaperExperimental bool `json:"-"`
+
 	// Generated at runtime
 	RCONPassword string `json:"-"`
 }
@@ -62,7 +66,7 @@ func DefaultConfig() *ServerConfig {
 		ChatFilter:   true,
 		EnablePlayit: true,
 		EnableBun:    false,
-		Version:      "26.4",
+		Version:      "26.3",
 		SessionName:  "minecraft",
 		MaxBackups:   5,
 		VoteDuration: 30,

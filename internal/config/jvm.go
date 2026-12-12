@@ -2,7 +2,7 @@ package config
 
 import "strings"
 
-// G1Flags is the G1 collector configuration emitted for Paper 26.4 on Java 25.
+// G1Flags is the G1 collector configuration emitted for Paper 26.3 on Java 25.
 // The values are Aikar's flags, which JDK 25 still accepts, plus
 // ExitOnOutOfMemoryError so a heap exhaustion stops the process instead of
 // leaving a wedged server that systemd will not restart.

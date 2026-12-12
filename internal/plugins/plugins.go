@@ -37,6 +37,17 @@ type resolver struct {
 	// manualHint is shown when resolution fails, so the user knows where to
 	// get the plugin by hand.
 	manualHint string
+
+	// bedrock marks the Bedrock cross-play pair (Geyser and Floodgate), which
+	// Options.SkipBedrock leaves out.
+	bedrock bool
+}
+
+// Options selects which of the default plugins InstallAll installs.
+type Options struct {
+	// SkipBedrock leaves out Geyser and Floodgate. Set it when neither has a
+	// build that runs on the Paper version being installed.
+	SkipBedrock bool
 }
 
 // defaultResolvers returns the plugin set installed on a Paper server. The
@@ -47,11 +58,13 @@ func defaultResolvers() []resolver {
 			name:     "Geyser",
 			filename: "Geyser-Spigot.jar",
 			resolve:  func(ctx context.Context) (source, error) { return geyserSource(ctx, "geyser") },
+			bedrock:  true,
 		},
 		{
 			name:     "Floodgate",
 			filename: "Floodgate-Spigot.jar",
 			resolve:  func(ctx context.Context) (source, error) { return geyserSource(ctx, "floodgate") },
+			bedrock:  true,
 		},
 		{
 			name:       "Parkour",
@@ -72,19 +85,40 @@ func defaultResolvers() []resolver {
 	}
 }
 
-// InstallAll downloads all default plugins for a Paper server.
-func InstallAll(ctx context.Context, serverDir string, output *ui.UI) error {
+// InstallAll downloads the default plugins for a Paper server.
+func InstallAll(ctx context.Context, serverDir string, opts Options, output *ui.UI) error {
 	pluginsDir := filepath.Join(serverDir, "plugins")
 	if err := os.MkdirAll(pluginsDir, 0o755); err != nil {
 		return fmt.Errorf("creating plugins dir: %w", err)
 	}
 
-	for _, r := range defaultResolvers() {
-		installPlugin(ctx, r, pluginsDir, output)
-	}
+	installSet(ctx, defaultResolvers(), pluginsDir, opts, output)
 
 	output.Success("Plugin installation complete")
 	return nil
+}
+
+// installSet installs each resolver's plugin, leaving out the ones opts skips.
+func installSet(ctx context.Context, resolvers []resolver, pluginsDir string, opts Options, output *ui.UI) {
+	for _, r := range resolvers {
+		if opts.SkipBedrock && r.bedrock {
+			skipPlugin(r, pluginsDir, output)
+			continue
+		}
+		installPlugin(ctx, r, pluginsDir, output)
+	}
+}
+
+// skipPlugin reports a plugin that is left out because it does not run on the
+// Paper version being installed. A JAR from an earlier install is not removed,
+// so the user is told it is there.
+func skipPlugin(r resolver, pluginsDir string, output *ui.UI) {
+	dest := filepath.Join(pluginsDir, r.filename)
+	if _, err := os.Stat(dest); err == nil {
+		output.Warn("%s is already installed at %s and does not run on this Paper version. Remove it, or expect it to fail at startup.", r.name, dest)
+		return
+	}
+	output.Info("Skipping %s: it does not run on this Paper version yet", r.name)
 }
 
 // installPlugin resolves and downloads one plugin. Failures are reported but

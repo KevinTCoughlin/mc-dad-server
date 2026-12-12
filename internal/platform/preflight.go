@@ -6,7 +6,7 @@ import (
 	"net"
 )
 
-// CheckJava confirms the java on PATH is new enough for Paper 26.4.
+// CheckJava confirms the java on PATH is new enough for Paper 26.3.
 // The error names the version that was found and how to fix it.
 func CheckJava(ctx context.Context, runner CommandRunner) (int, error) {
 	if !runner.CommandExists("java") {

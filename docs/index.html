@@ -35,7 +35,7 @@
         "@type": "SoftwareApplication",
         "@id": "https://kevintcoughlin.com/mc-dad-server/#app",
         "name": "MC Dad Server",
-        "description": "A single-binary command-line tool that installs and manages a private Minecraft server (Paper 26.4) with Java and Bedrock cross-play, parkour, a chat filter, auto-start and daily backups.",
+        "description": "A single-binary command-line tool that installs and manages a private Minecraft server (Paper 26.3) with Java and Bedrock cross-play, parkour, a chat filter, auto-start and daily backups.",
         "url": "https://kevintcoughlin.com/mc-dad-server/",
         "image": "https://kevintcoughlin.com/mc-dad-server/og-image.png",
         "applicationCategory": "GameApplication",
@@ -58,7 +58,7 @@
           { "@type": "Question", "name": "Can friends connect from their own homes?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Use the included playit.gg tunnel, which needs no port forwarding, or forward port 25565 (and 19132/udp for Bedrock) on your router." } },
           { "@type": "Question", "name": "How much RAM do I need?", "acceptedAnswer": { "@type": "Answer", "text": "2 GB is fine for 2 to 5 players, 4 GB for 5 to 10, and 8 GB for larger groups or heavy mods." } },
           { "@type": "Question", "name": "Is it free?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. MC Dad Server is MIT licensed and no features are locked. An optional license removes the reminder messages and supports development." } },
-          { "@type": "Question", "name": "What Java and Minecraft versions are required?", "acceptedAnswer": { "@type": "Answer", "text": "Java 25 (Eclipse Temurin) and Paper 26.4. The installer installs Temurin 25 when Java is missing or older. For Java 21 or Minecraft 1.21, use release v0.2.0." } }
+          { "@type": "Question", "name": "What Java and Minecraft versions are required?", "acceptedAnswer": { "@type": "Answer", "text": "Java 25 (Eclipse Temurin) and Paper 26.3. The installer installs Temurin 25 when Java is missing or older. For Java 21 or Minecraft 1.21, use release v0.2.0." } }
         ]
       }
     ]
@@ -711,7 +711,7 @@
         RPi <span class="arch">ARMv7</span>
       </a>
     </div>
-    <p class="note">Then run <code class="inline">./mc-dad-server start</code>. On Linux and macOS the installer uses <code class="inline">sudo</code> for Java, the service and firewall rules, so it may ask for your password. On Windows, download the .exe below. Requires Java 25 and Paper 26.4; the installer installs Eclipse Temurin 25 when Java is missing or older. On Java 21 or Minecraft 1.21, use <a href="https://github.com/KevinTCoughlin/mc-dad-server/releases/tag/v0.2.0">release v0.2.0</a>. <a href="https://github.com/KevinTCoughlin/mc-dad-server/releases">All releases</a></p>
+    <p class="note">Then run <code class="inline">./mc-dad-server start</code>. On Linux and macOS the installer uses <code class="inline">sudo</code> for Java, the service and firewall rules, so it may ask for your password. On Windows, download the .exe below. Requires Java 25 and Paper 26.3; the installer installs Eclipse Temurin 25 when Java is missing or older. On Java 21 or Minecraft 1.21, use <a href="https://github.com/KevinTCoughlin/mc-dad-server/releases/tag/v0.2.0">release v0.2.0</a>. <a href="https://github.com/KevinTCoughlin/mc-dad-server/releases">All releases</a></p>
   </header>
 
   <!-- Holiday checklist -->
@@ -794,11 +794,11 @@
       <ul class="features reveal">
         <li>
           <strong>☕ Eclipse Temurin Java 25</strong>
-          <span>Required. Paper 26.4 does not start on Java 21. The installer installs Temurin 25 when your Java is older.</span>
+          <span>Required. Paper 26.3 does not start on Java 21. The installer installs Temurin 25 when your Java is older.</span>
         </li>
         <li>
-          <strong>🚀 Paper 26.4</strong>
-          <span>Required Minecraft server line, build 62 or newer. Paper marks 26.4 ALPHA. Same game, better performance, plugin-ready.</span>
+          <strong>🚀 Paper 26.3</strong>
+          <span>Required Minecraft server line, build 273 or newer. Same game, better performance, plugin-ready.</span>
         </li>
         <li>
           <strong>🛡️ Kid-Safe Defaults</strong>
@@ -879,7 +879,7 @@
             <tr><td><code>--whitelist</code></td><td>true</td><td>Only approved players can join (<code>--no-whitelist</code> to turn off)</td></tr>
             <tr><td><code>--playit</code></td><td>true</td><td>Set up playit.gg tunnel (<code>--no-playit</code> to skip)</td></tr>
             <tr><td><code>--chat-filter</code></td><td>true</td><td>Install chat filter plugin (<code>--no-chat-filter</code> to skip)</td></tr>
-            <tr><td><code>--mc-version</code></td><td>26.4</td><td>Minecraft version. latest stays at or below 26.4. Newer releases and snapshots are refused.</td></tr>
+            <tr><td><code>--mc-version</code></td><td>26.3</td><td>Minecraft version. latest stays at or below 26.3. 26.4 is an alpha opt-in. Newer releases and snapshots are refused.</td></tr>
             <tr><td><code>--experimental-bun</code></td><td>false</td><td><a href="https://github.com/KevinTCoughlin/mc-dad-server/blob/main/docs/scripting.md">TypeScript/JS scripting sidecar</a></td></tr>
             <tr><td><code>--mode</code></td><td>auto</td><td>auto, screen, or container (global flag)</td></tr>
           </tbody>
@@ -923,7 +923,7 @@
         </details>
         <details class="faq-item">
           <summary>What Java and Minecraft versions are required?</summary>
-          <div class="faq-answer">This release requires Eclipse Temurin 25 and Paper 26.4. The container image is eclipse-temurin:25-jre-alpine. If you need Java 21 or Minecraft 1.21, install <a href="https://github.com/KevinTCoughlin/mc-dad-server/releases/tag/v0.2.0">release v0.2.0</a>, which still installs Temurin 21.</div>
+          <div class="faq-answer">This release requires Eclipse Temurin 25 and Paper 26.3. The container image is eclipse-temurin:25-jre-alpine. If you need Java 21 or Minecraft 1.21, install <a href="https://github.com/KevinTCoughlin/mc-dad-server/releases/tag/v0.2.0">release v0.2.0</a>, which still installs Temurin 21.</div>
         </details>
         <details class="faq-item">
           <summary>Is this safe?</summary>

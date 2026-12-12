@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Security fixes land on the current release line, which runs Paper 26.4 on Java 25. Older release lines, including the Java 21 / Minecraft 1.21 release, are not updated.
+Security fixes land on the current release line, which runs Paper 26.3 on Java 25. Older release lines, including the Java 21 / Minecraft 1.21 release, are not updated.
 
 ## Reporting a vulnerability
 

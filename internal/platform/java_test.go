@@ -98,7 +98,7 @@ func TestPaperJavaRequirement(t *testing.T) {
 
 	old := paperJavaRequirement(21, true)
 	for _, want := range []string{
-		"Paper 26.4 requires Java 25",
+		"Paper 26.3 requires Java 25",
 		"Eclipse Temurin",
 		"This machine has Java 21.",
 		"Temurin 25",
@@ -223,7 +223,7 @@ func TestInstallJavaFailureIsActionable(t *testing.T) {
 		t.Fatal("expected install failure")
 	}
 	msg := err.Error()
-	for _, want := range []string{"Paper 26.4 requires Java 25", "Java 21", temurin25URL, "v0.2.0", previousJavaReleaseURL, "apt failed"} {
+	for _, want := range []string{"Paper 26.3 requires Java 25", "Java 21", temurin25URL, "v0.2.0", previousJavaReleaseURL, "apt failed"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("error missing %q: %v", want, err)
 		}
@@ -267,7 +267,7 @@ func TestSystemJavaMeetsPaperRequirement(t *testing.T) {
 		t.Skipf("java --version: %v", err)
 	}
 	if require && ver < MinJavaVersion {
-		t.Fatalf("Paper 26.4 requires Java %d (Eclipse Temurin); java --version reports %d", MinJavaVersion, ver)
+		t.Fatalf("Paper 26.3 requires Java %d (Eclipse Temurin); java --version reports %d", MinJavaVersion, ver)
 	}
 	if ver < 1 {
 		t.Fatalf("java version = %d", ver)

@@ -8,7 +8,7 @@ import (
 	"github.com/KevinTCoughlin/mc-dad-server/internal/server"
 )
 
-func TestMCVersionDefaultsToSupportedPaper(t *testing.T) {
+func TestMCVersionDefaultsToDefaultPaper(t *testing.T) {
 	t.Parallel()
 
 	cases := [][]string{
@@ -29,8 +29,11 @@ func TestMCVersionDefaultsToSupportedPaper(t *testing.T) {
 				t.Fatalf("parse %v: %v", args, err)
 			}
 			got := mcVersion(&cmd, args[0])
-			if got != server.SupportedPaperVersion {
-				t.Fatalf("%s default = %q, want %s", args[0], got, server.SupportedPaperVersion)
+			if got != "26.3" {
+				t.Fatalf("%s default = %q, want 26.3", args[0], got)
+			}
+			if got != server.DefaultPaperVersion {
+				t.Fatalf("%s default = %q, want %s", args[0], got, server.DefaultPaperVersion)
 			}
 		})
 	}

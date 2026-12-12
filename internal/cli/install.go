@@ -35,7 +35,7 @@ type InstallCmd struct {
 	ChatFilter bool   `help:"Install chat filter plugin" default:"true" name:"chat-filter" negatable:""`
 	Playit     bool   `help:"Set up playit.gg tunnel" default:"true" negatable:""`
 	Bun        bool   `help:"[Experimental] Enable Bun scripting sidecar" default:"false" name:"experimental-bun"`
-	MCVersion  string `help:"Minecraft version. 'latest' is the newest stable Paper release at or below 26.4 (Paper marks 26.4 ALPHA); newer releases are refused." default:"26.4" name:"mc-version"`
+	MCVersion  string `help:"Minecraft version. 'latest' is the newest stable Paper release at or below 26.3. Paper 26.4 (alpha) is installed only when named here; newer releases are refused." default:"26.3" name:"mc-version"`
 }
 
 func (cmd *InstallCmd) toConfig(globals *Globals) *config.ServerConfig {
@@ -73,6 +73,11 @@ func (cmd *InstallCmd) Run(globals *Globals, runner platform.CommandRunner, outp
 	}
 
 	printBanner()
+
+	paperOptIn := isPaperOptIn(cfg)
+	if paperOptIn {
+		warnPaperOptIn(output)
+	}
 
 	// Detect platform
 	output.Step("Detecting Platform")
@@ -114,7 +119,8 @@ func (cmd *InstallCmd) Run(globals *Globals, runner platform.CommandRunner, outp
 
 	// Plugins
 	if cfg.ServerType == "paper" {
-		if err := plugins.InstallAll(ctx, cfg.Dir, output); err != nil {
+		// Geyser and Floodgate do not enable on the opt-in Paper version.
+		if err := plugins.InstallAll(ctx, cfg.Dir, plugins.Options{SkipBedrock: paperOptIn}, output); err != nil {
 			output.Warn("Some plugins failed to install: %v", err)
 		}
 	}
@@ -186,6 +192,7 @@ func (cmd *InstallCmd) Run(globals *Globals, runner platform.CommandRunner, outp
 		BunEnabled:   cfg.EnableBun,
 		LicenseLabel: nag.StatusLabel(nagInfo),
 		InitSystem:   plat.InitSystem,
+		NoBedrock:    paperOptIn,
 	})
 
 	nag.MaybeNag(output, nagInfo)
@@ -221,7 +228,7 @@ func (cmd *InstallCmd) applyMemory(output *ui.UI) {
 	cmd.Memory = heap
 	output.Info("JVM heap set to %s from %s of RAM, leaving headroom for the OS. Override with --memory.", heap, platform.FormatBytes(total))
 	if tight {
-		output.Warn("This machine has under 2 GiB of RAM. The heap is at the minimum Paper 26.4 can reasonably use, and the OS will be tight.")
+		output.Warn("This machine has under 2 GiB of RAM. The heap is at the minimum Paper 26.3 can reasonably use, and the OS will be tight.")
 	}
 }
 
@@ -234,7 +241,7 @@ func preflightInstall(ctx context.Context, runner platform.CommandRunner, output
 		if err != nil {
 			problems = append(problems, err.Error())
 		} else {
-			output.Success("Java %d is installed (Paper 26.4 requires Java %d+)", ver, platform.MinJavaVersion)
+			output.Success("Java %d is installed (Paper 26.3 requires Java %d+)", ver, platform.MinJavaVersion)
 		}
 	}
 	if err := platform.CheckPortAvailable(ctx, cfg.Port); err != nil {
