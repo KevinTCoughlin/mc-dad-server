@@ -15,6 +15,8 @@ One binary, zero fuss. Run `mc-dad-server install` for a bare-metal server, or u
 
 This release runs **Paper 26.3** on **Java 25** (Eclipse Temurin). The installer reads `java --version`. When Java is missing or older than 25, it says so and installs Temurin 25.
 
+Paper 26.4 is an opt-in alpha (`--mc-version 26.4`). It upgrades the world irreversibly, needs 26.4 clients, and has no Bedrock cross-play yet. Read [Trying Paper 26.4 (alpha)](docs/paper-compatibility.md#trying-paper-264-alpha) first.
+
 Java 21 and Minecraft 1.21 stay on the previous release, [v0.2.0](https://github.com/KevinTCoughlin/mc-dad-server/releases/tag/v0.2.0). That release installs Temurin 21. It does not run Paper 26.3.
 
 The container image is `eclipse-temurin:25-jre-alpine`. There is no Java 21 server image.
@@ -130,7 +132,7 @@ mc-dad-server install \
 | `--motd` | `Dads Minecraft Server` | Message of the day |
 | `--playit` | `true` | Set up playit.gg tunnel (`--no-playit` to skip) |
 | `--chat-filter` | `true` | Install chat filter plugin (`--no-chat-filter` to skip) |
-| `--mc-version` | `26.3` | Minecraft version. `latest` stays on the newest stable release at or below 26.3. `26.4` and snapshots are refused. |
+| `--mc-version` | `26.3` | Minecraft version. `latest` stays on the newest stable release at or below 26.3. `26.4` is an [alpha opt-in](docs/paper-compatibility.md#trying-paper-264-alpha). Newer releases and snapshots are refused. |
 | `--experimental-bun` | `false` | Enable [TypeScript/JS scripting sidecar](docs/scripting.md) |
 
 ### Global Flags
@@ -204,7 +206,7 @@ podman logs -f minecraft          # follow server logs
 | `PORT` | `25565` | Minecraft server port |
 | `RCON_PORT` | `25575` | RCON port (localhost only) |
 | `RCON_PASSWORD` | required | RCON password (generate one with `openssl rand -base64 24`) |
-| `MC_VERSION` | `26.3` | Minecraft version to download. Snapshots and 26.4 are refused. |
+| `MC_VERSION` | `26.3` | Minecraft version to download. `26.4` is an [alpha opt-in](docs/paper-compatibility.md#trying-paper-264-alpha). Newer releases and snapshots are refused. |
 
 ### Systemd Integration (Quadlet)
 

@@ -1,6 +1,6 @@
 # Paper compatibility
 
-New installs use Paper **26.3** on **Java 25** (Eclipse Temurin), and they refuse a 26.3 build older than **273**. `latest` means the newest stable Paper release that is not newer than 26.3. Snapshots, previews, release candidates, and Minecraft 26.4 are refused by the CLI and by the Containerfile. This project does not migrate to 26.4.
+New installs use Paper **26.3** on **Java 25** (Eclipse Temurin), and they refuse a 26.3 build older than **273**. `latest` means the newest stable Paper release that is not newer than 26.3. Snapshots, previews, release candidates, and releases newer than 26.4 are refused by the CLI and by the Containerfile. Paper 26.4 is ALPHA and is installed only when it is named explicitly; see [Trying Paper 26.4 (alpha)](#trying-paper-264-alpha).
 
 The installer reads `java --version`. Java missing or older than 25 produces a message that names Temurin 25, links to the Adoptium 25 builds, and points Java 21 / Minecraft 1.21 users at the previous release, [v0.2.0](https://github.com/KevinTCoughlin/mc-dad-server/releases/tag/v0.2.0). That release installs Temurin 21. The server image is `eclipse-temurin:25-jre-alpine`. There is no Java 21 image.
 
@@ -54,6 +54,55 @@ Not installed: ProtocolLib, PacketEvents, ViaVersion, ViaBackwards, Velocity, Bu
 
 RCON in this repo is the Source RCON protocol (`internal/container/rcon.go` and the Bun sidecar). It is not the Minecraft login protocol, so the 26.4 acknowledgement packets do not apply to it.
 
+## Trying Paper 26.4 (alpha)
+
+Paper 26.4 is opt-in. The default version and `latest` stay on 26.3, and nothing selects 26.4 unless it is named:
+
+- CLI: `mc-dad-server install --mc-version 26.4`. `generate-compose` and `setup-container` take the same flag.
+- Image: `podman build --build-arg MC_VERSION=26.4 -t mc-dad-server:26.4 .`, or `MC_VERSION=26.4 podman compose build`.
+
+Both refuse a 26.4 build older than **62** (`paper-26.4-62.jar`, published 2026-12-11T16:29:44Z, commit `ea3937e`, SHA-256 `3d8c1dca473016be9adbb909be6554d2d5261bd0e00464e8270dddf84dc6fcd1`), and both print a warning before they download anything. Read it first:
+
+- **Paper marks every 26.4 build ALPHA.** None is STABLE. On 12 December 2026 the newest was build 64, and `builds/latest` is what an opt-in install takes.
+- **The first 26.4 boot upgrades the world, and the upgrade cannot be undone.** Back up the worlds first (`mc-dad-server backup`). Paper 26.3 does not refuse a 26.4 world: it logs `Loading a newer configuration than is supported` and opens it anyway. To go back, restore the backup instead of swapping the jar.
+- **Every Java player needs a 26.4 client.** ViaVersion and ViaBackwards are not installed.
+- **No Bedrock cross-play.** Geyser and Floodgate fail to enable on 26.4 (below). `install --mc-version 26.4` skips both, and a `MC_VERSION=26.4` image leaves both JARs out. JARs that are already in `plugins/`, or in an existing `minecraft-plugins` volume, are not removed. Remove them by hand.
+
+`generate-compose --mc-version 26.4` also writes `PAPER_CHANNEL: "experimental"`, which the itzg/minecraft-server image needs before it downloads an alpha build. That compose file has not been boot-tested.
+
+### Boot test
+
+On 11 December 2026 an image was built from this Containerfile with Paper 26.4 build 62 and all five plugin JARs, and started with a fresh scratch worlds directory. It was a throwaway container: random loopback port, RCON not published, removed afterwards. Paper reached `Done` in about 7 seconds, and SIGTERM shut it down cleanly. The JAR matched the SHA-256 above, and its `version.json` reports Minecraft 26.4, world version 5136, protocol 778, Java 25.
+
+| Plugin | Result on Paper 26.4 build 62 |
+|--------|-------------------------------|
+| Geyser-Spigot 2.12.2 build 1333 | **Fails to enable.** `ClassNotFoundException: net.minecraft.commands.synchronization.ArgumentTypeInfos` from the shaded cloud Brigadier mapper. Geyser disables itself, and UDP 19132 does not listen. |
+| Floodgate 2.2.5 build 141 | **Fails to enable.** `NullPointerException: startClientVerification cannot be null` in `ClassNames.<clinit>` (the Spigot injector). |
+| WorldEdit 7.4.6 | Enables, and warns "This version of WorldEdit has not been tested with the current Minecraft version." |
+| Multiverse-Core 5.8.2 | Enables, and warns `Unable to locate file from server directory: bukkit.yml` / "Any default world generators will not be loaded!" (26.4 removes `bukkit.yml`, below). |
+| Parkour 7.2.8 | Enables. |
+
+The server also logs `Missing data pack bundle`: `initial-enabled-packs=vanilla,bundle` in `server.properties` names a pack 26.4 no longer has. It only matters when a world is created.
+
+On 12 December 2026 an image built with `--build-arg MC_VERSION=26.4` printed the warning, took Paper 26.4 build 64, and shipped without the Geyser and Floodgate JARs. In the same kind of throwaway container it reached `Done` in about 8 seconds with WorldEdit, Multiverse-Core, and Parkour enabled and no plugin errors, accepted a TCP connection on the Java port, and shut down cleanly. No client joined it.
+
+### Config files the first 26.4 boot rewrites
+
+- `bukkit.yml` and `spigot.yml` are **removed** and merged into `config/paper-global.yml` (`_version` 31 → 32) and `config/paper-world-defaults.yml` (31 → 33). The originals move to `config/legacy-backup/*.old`, and `bukkit.yml-README.txt` / `spigot.yml-README.txt` are left in their place. `bukkit.yml` `aliases` is dropped. `spigot.yml` `settings.bungeecord` becomes `proxies.bungee-cord.enabled`.
+- Each world's `paper-world.yml` goes from `_version` 31 to 33.
+- `server.properties` gains `allowed-connection-ids`, `enable-legacy-status`, `key-rotation-period-seconds`, and `status-contact-details`.
+
+The image's AppCDS training run boots Paper at build time, so a 26.4 image already ships the merged `config/` and no `bukkit.yml` or `spigot.yml`. A bare-metal install deploys the embedded `bukkit.yml` and `spigot.yml`, and the server's first start merges them. If they are deployed again later, 26.4 converts them again. Values set in those files then overwrite the same settings in `config/`.
+
+### Upstream status (12 December 2026)
+
+- Geyser: no 26.4 build. The latest is still 2.12.2 build 1333. Work is on Geyser's `feature/26.4` branch and community PR [GeyserMC/Geyser#6982](https://github.com/GeyserMC/Geyser/pull/6982), which is open.
+- Floodgate: no 26.4 build. The latest is still 2.2.5 build 141. [GeyserMC/Floodgate#694](https://github.com/GeyserMC/Floodgate/pull/694) "Update to 26.4" is open.
+- WorldEdit 7.4.6 and Multiverse-Core 5.8.2: Hangar lists both up to 26.3.
+- ViaVersion 5.13.0 and ViaBackwards 5.13.0 (11 December 2026) add 26.4 client and server support. Neither is installed.
+
+When Geyser and Floodgate publish 26.4 builds, stop skipping them (`plugins.Options.SkipBedrock` in the CLI, the `rm -f` in the Containerfile's 26.4 branch) and retest before 26.4 becomes the default.
+
 ## Manual checklist
 
 Automated tests cover version selection, the build floor, and the container pins. The items below need a live server.
@@ -61,7 +110,7 @@ Automated tests cover version selection, the build floor, and the container pins
 ### Paper 26.3
 
 1. Install with the default version and confirm the server log is Paper 26.3 build 273 or newer.
-2. Confirm `--mc-version latest` still resolves to 26.3, and that `--mc-version 26.4` and `--mc-version 26.4-snapshot-5` fail before a JAR is written.
+2. Confirm `--mc-version latest` still resolves to 26.3, and that `--mc-version 26.5` and `--mc-version 26.4-snapshot-5` fail before a JAR is written. `--mc-version 26.4` prints the alpha warning and installs build 62 or newer.
 3. Join with a Java 26.3 client, disconnect, and join again. Chat and movement work.
 4. On a parkour course, with `DisablePlayerDamage: true`, stand in fire. Damage is cancelled once. A course death, if the course is set to die in fire, is recorded once.
 5. Off a course, in survival, stand in fire. Health drops on each fire tick and the player dies once, not twice.
@@ -73,7 +122,7 @@ Automated tests cover version selection, the build floor, and the container pins
 
 ### Later 26.4 move
 
-Do not point this installer at 26.4 until Geyser, Floodgate, WorldEdit, and Multiverse-Core each document a compatible build, and then run:
+Do not make 26.4 the default until Geyser, Floodgate, WorldEdit, and Multiverse-Core each document a compatible build, and then run:
 
 1. Java client, `online-mode=true`, default `network-compression-threshold`. Login must finish the acknowledgement (`login_acknowledged` or `options_applied`). A miss looks like a timeout or a malformed packet immediately after login success.
 2. Reconnect that same Java client three times.

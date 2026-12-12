@@ -233,6 +233,68 @@ func TestInstallPluginSkipsExisting(t *testing.T) {
 	}
 }
 
+func TestInstallSetSkipsBedrockPlugins(t *testing.T) {
+	dir := t.TempDir()
+	// Floodgate is left over from an earlier install.
+	if err := os.WriteFile(filepath.Join(dir, "Floodgate-Spigot.jar"), []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var resolved []string
+	fake := func(name, filename string, bedrock bool) resolver {
+		return resolver{
+			name:     name,
+			filename: filename,
+			bedrock:  bedrock,
+			resolve: func(context.Context) (source, error) {
+				resolved = append(resolved, name)
+				return source{}, errors.New("stop before download")
+			},
+		}
+	}
+	set := []resolver{
+		fake("Geyser", "Geyser-Spigot.jar", true),
+		fake("Floodgate", "Floodgate-Spigot.jar", true),
+		fake("Parkour", "Parkour.jar", false),
+	}
+
+	var buf strings.Builder
+	installSet(t.Context(), set, dir, Options{SkipBedrock: true}, ui.NewWriter(&buf, false))
+
+	if len(resolved) != 1 || resolved[0] != "Parkour" {
+		t.Fatalf("resolved %v, want only Parkour", resolved)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "Skipping Geyser") {
+		t.Errorf("no skip message for Geyser:\n%s", out)
+	}
+	if !strings.Contains(out, "Floodgate is already installed") {
+		t.Errorf("no warning for the existing Floodgate JAR:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "Geyser-Spigot.jar")); !os.IsNotExist(err) {
+		t.Error("Geyser must not be written")
+	}
+
+	// Without the option, every plugin is attempted.
+	resolved = nil
+	if err := os.Remove(filepath.Join(dir, "Floodgate-Spigot.jar")); err != nil {
+		t.Fatal(err)
+	}
+	installSet(t.Context(), set, dir, Options{}, ui.New(false))
+	if len(resolved) != 3 {
+		t.Fatalf("resolved %v, want all three", resolved)
+	}
+}
+
+func TestDefaultResolversMarkBedrockPair(t *testing.T) {
+	for _, r := range defaultResolvers() {
+		want := r.name == "Geyser" || r.name == "Floodgate"
+		if r.bedrock != want {
+			t.Errorf("%s: bedrock = %v, want %v", r.name, r.bedrock, want)
+		}
+	}
+}
+
 func TestInstallPluginSurvivesResolveFailure(t *testing.T) {
 	dir := t.TempDir()
 	r := resolver{

@@ -186,6 +186,7 @@ func (d *Deployer) DeployCompose(cfg *config.ServerConfig, destDir string) error
 		"ServerType":    serverType,
 		"Version":       cfg.Version,
 		"PaperBuild":    cfg.PaperBuild,
+		"PaperChannel":  paperChannel(cfg),
 		"Memory":        jvmMemory,
 		"MemoryLimit":   memoryLimit,
 		"MOTD":          cfg.MOTD,
@@ -326,6 +327,16 @@ func executeAtomic(tmpl *template.Template, dest string, perm os.FileMode, vars 
 		return fmt.Errorf("rendering %s: %w", dest, err)
 	}
 	return platform.WriteAtomic(dest, buf.Bytes(), perm)
+}
+
+// paperChannel returns the PAPER_CHANNEL value for the itzg/minecraft-server
+// image. The image only selects default-channel builds unless it is told to
+// use "experimental", which is where Paper publishes alpha builds.
+func paperChannel(cfg *config.ServerConfig) string {
+	if cfg.PaperExperimental {
+		return "experimental"
+	}
+	return ""
 }
 
 // containerMemory returns the MEMORY value written into the container

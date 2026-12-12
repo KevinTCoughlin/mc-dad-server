@@ -4,8 +4,10 @@
 # https://github.com/KevinTCoughlin/mc-dad-server
 
 # Pinned versions — update these to bump components.
-# Paper stays on 26.3. Minecraft 26.4 snapshot 5 changed the login protocol
-# and is not selected, even when MC_VERSION=latest.
+# Paper stays on 26.3. Paper 26.4 is ALPHA and is not selected, even when
+# MC_VERSION=latest. It is built only when asked for by name
+# (--build-arg MC_VERSION=26.4); see "Trying Paper 26.4 (alpha)" in
+# docs/paper-compatibility.md first.
 # WorldEdit 7.4.6, Multiverse-Core 5.8.2, and Geyser 2.12.2 support Paper 26.3.
 # WorldEdit 7.4.5 and Geyser 2.11.3 do not start on that line.
 ARG MC_VERSION=26.3
@@ -103,20 +105,28 @@ RUN validate_sha256() { \
 # anything older so they cannot regress. Builds 228, 229, and 233 (fire
 # damage, cancelled splash potions, and the full respawn square) are included.
 # Keep this in sync with server.MinPaperBuild.
+# PAPER_OPT_IN_MIN_BUILD is the oldest Paper 26.4 build an explicit
+# MC_VERSION=26.4 accepts. Keep it in sync with server.MinOptInPaperBuild.
 ARG MC_VERSION
 ARG PAPER_MIN_BUILD=273
+ARG PAPER_OPT_IN_MIN_BUILD=62
 
 # Download Paper server JAR via PaperMC Fill v3 API with SHA-256 verification.
-# "latest" means the newest stable release at or below 26.3. Numeric 26.4 ids,
+# "latest" means the newest stable release at or below 26.3, so it never picks
+# 26.4. An explicit MC_VERSION=26.4 is accepted with a warning, and its Geyser
+# and Floodgate jars are left out because neither enables on 26.4. Newer ids,
 # snapshots, previews, and release candidates are refused. 26.3 builds older
-# than PAPER_MIN_BUILD are refused. Fill v3 requires a User-Agent header.
+# than PAPER_MIN_BUILD and 26.4 builds older than PAPER_OPT_IN_MIN_BUILD are
+# refused. Fill v3 requires a User-Agent header.
 # hadolint ignore=SC2016
 # pipefail comes from the SHELL instruction above. set -o pipefail is not POSIX
 # and Hadolint flags it (SC3040) even though this RUN is bash.
 RUN set -eu && \
     UA="mc-dad-server (https://github.com/KevinTCoughlin/mc-dad-server)" && \
     SUPPORTED="26.3" && \
+    OPT_IN="26.4" && \
     MIN_BUILD="${PAPER_MIN_BUILD}" && \
+    OPT_IN_MIN_BUILD="${PAPER_OPT_IN_MIN_BUILD}" && \
     version_newer() { \
         awk -v a="$1" -v b="$2" 'BEGIN { \
             n = split(a, aa, "."); \
@@ -149,20 +159,33 @@ RUN set -eu && \
         echo "Refusing Paper version ${MC_VER}: snapshots, previews, and release candidates are not installed"; \
         exit 1; \
     } && \
-    if version_newer "$MC_VER" "$SUPPORTED"; then \
-        echo "Refusing Paper ${MC_VER}: newest supported release is ${SUPPORTED}"; \
-        exit 1; \
-    fi && \
+    FLOOR="" && \
+    case "$MC_VER" in \
+        "$SUPPORTED"|"${SUPPORTED}.0") FLOOR="$MIN_BUILD" ;; \
+        "$OPT_IN"|"${OPT_IN}.0") \
+            FLOOR="$OPT_IN_MIN_BUILD"; \
+            echo "WARNING: Paper ${OPT_IN} is an opt-in version. Paper marks every ${OPT_IN} build ALPHA."; \
+            echo "WARNING: The first ${OPT_IN} start upgrades an existing world, and the upgrade cannot be undone. Back up your worlds first."; \
+            echo "WARNING: Every player needs a Minecraft ${OPT_IN} client."; \
+            echo "WARNING: Geyser and Floodgate do not run on ${OPT_IN} yet, so this image has no Bedrock cross-play. Their jars are left out."; \
+            echo "WARNING: See Trying Paper ${OPT_IN} (alpha) in docs/paper-compatibility.md."; \
+            rm -f plugins/Geyser-Spigot.jar plugins/Floodgate-Spigot.jar ;; \
+        *) \
+            if version_newer "$MC_VER" "$SUPPORTED"; then \
+                echo "Refusing Paper ${MC_VER}: newest supported release is ${SUPPORTED} (${OPT_IN} is an alpha opt-in)"; \
+                exit 1; \
+            fi ;; \
+    esac && \
     BUILD_JSON=$(curl -fsSL -H "User-Agent: ${UA}" \
         "https://fill.papermc.io/v3/projects/paper/versions/${MC_VER}/builds/latest") && \
     BUILD_ID=$(echo "$BUILD_JSON" | jq -r '.id') && \
-    case "$MC_VER" in \
-        26.3|26.3.0) \
+    case "$FLOOR" in \
+        ?*) \
             printf '%s\n' "$BUILD_ID" | grep -qE '^[0-9]+$' || { \
                 echo "Paper ${MC_VER} response has no build id"; exit 1; \
             }; \
-            if [ "$BUILD_ID" -lt "$MIN_BUILD" ]; then \
-                echo "Refusing Paper ${MC_VER} build ${BUILD_ID}: need build ${MIN_BUILD} or newer"; \
+            if [ "$BUILD_ID" -lt "$FLOOR" ]; then \
+                echo "Refusing Paper ${MC_VER} build ${BUILD_ID}: need build ${FLOOR} or newer"; \
                 exit 1; \
             fi ;; \
     esac && \

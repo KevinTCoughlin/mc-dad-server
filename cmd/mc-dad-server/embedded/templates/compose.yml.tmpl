@@ -11,6 +11,7 @@ services:
       TYPE: "{{.ServerType}}"
       VERSION: "{{.Version}}"
 {{if .PaperBuild}}      PAPER_BUILD: "{{.PaperBuild}}"
+{{end}}{{if .PaperChannel}}      PAPER_CHANNEL: "{{.PaperChannel}}"
 {{end}}      MEMORY: "{{.Memory}}"
       MOTD: "{{.MOTD}}"
       MAX_PLAYERS: "{{.MaxPlayers}}"
