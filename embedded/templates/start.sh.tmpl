@@ -67,8 +67,10 @@ fi
 BUN_DIR="$SCRIPT_DIR/bun-scripts"
 if [[ -d "$BUN_DIR" ]]; then
     echo "Starting Bun scripting sidecar..."
-    # Extract RCON password at runtime — never written to disk
-    RCON_PASS="$(sed -n 's/^rcon\.password=//p' server.properties 2>/dev/null || echo "")"
+    # Extract RCON password at runtime — never written to disk. A
+    # server.properties saved with CRLF line endings would leave a carriage
+    # return on the end of the password, and the server would refuse it.
+    RCON_PASS="$(sed -n 's/^rcon\.password=//p' server.properties 2>/dev/null | tr -d '\r' || echo "")"
     (
         # 512 MB virtual memory. Not every platform can set this limit (macOS
         # may refuse), and that must not stop the sidecar from starting.
