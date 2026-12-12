@@ -116,7 +116,17 @@ export class StatsStore {
     };
   }
 
-  close(): void {
+  /**
+   * Ends the sessions that are still open, then closes the database. The
+   * sidecar is stopped together with the server, often before it has read
+   * the lines that say the players left and the server stopped. A session
+   * left without an end is counted as zero seconds from then on.
+   */
+  close(at = new Date()): void {
+    for (const player of Array.from(this.activePlayers.keys())) {
+      this.recordPlayerLeave(player, at);
+    }
+    this.recordServerStop(at);
     this.db.close();
   }
 
