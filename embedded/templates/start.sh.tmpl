@@ -5,6 +5,10 @@ cd "$SCRIPT_DIR"
 
 MEMORY="${MC_MEMORY:-{{.Memory}}}"
 GC_TYPE="${MC_GC_TYPE:-{{.GCType}}}"
+# tr, not ${GC_TYPE,,}: macOS runs this script with its own bash 3.2, which
+# has no case-conversion expansions.
+GC_LOWER="$(printf '%s' "$GC_TYPE" | tr '[:upper:]' '[:lower:]')"
+GC_UPPER="$(printf '%s' "$GC_TYPE" | tr '[:lower:]' '[:upper:]')"
 
 # Detect Java
 if [[ -n "${JAVA_HOME:-}" && -x "$JAVA_HOME/bin/java" ]]; then
@@ -19,7 +23,7 @@ JVM_FLAGS=(
     -Xmx"$MEMORY"
 )
 
-if [[ "${GC_TYPE,,}" == "zgc" ]]; then
+if [[ "$GC_LOWER" == "zgc" ]]; then
     # Generational ZGC is the only ZGC mode on Java 25. The ZGenerational
     # flag was removed in JDK 24 and must not be passed.
     JVM_FLAGS+=(
@@ -66,7 +70,9 @@ if [[ -d "$BUN_DIR" ]]; then
     # Extract RCON password at runtime — never written to disk
     RCON_PASS="$(sed -n 's/^rcon\.password=//p' server.properties 2>/dev/null || echo "")"
     (
-        ulimit -v $((512 * 1024))   # 512 MB virtual memory
+        # 512 MB virtual memory. Not every platform can set this limit (macOS
+        # may refuse), and that must not stop the sidecar from starting.
+        ulimit -v $((512 * 1024)) 2>/dev/null || echo "Bun sidecar: no memory limit set (not supported here)"
         ulimit -n 256               # max open file descriptors
         ADMIN_ENV=(
             "MC_ADMIN_HOST=${MC_ADMIN_HOST:-127.0.0.1}"
@@ -99,7 +105,7 @@ if [[ -d "$BUN_DIR" ]]; then
 fi
 {{end}}
 
-echo "Starting Minecraft server with ${MEMORY} RAM (${GC_TYPE^^} GC)..."
+echo "Starting Minecraft server with ${MEMORY} RAM (${GC_UPPER} GC)..."
 {{if .EnableBun}}
 "$JAVA_CMD" "${JVM_FLAGS[@]}" -jar server.jar nogui
 {{else}}

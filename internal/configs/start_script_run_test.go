@@ -103,3 +103,38 @@ func writeScript(t *testing.T, path, body string) {
 		t.Fatal(err)
 	}
 }
+
+// macOS runs start.sh with its own bash 3.2 (the launchd plist names
+// /bin/bash), so the script must not use bash 4 syntax. CI runs this on
+// macOS, where "bash" is that old shell.
+func TestStartScriptRunsOnTheSystemBash(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
+	}
+
+	dir := t.TempDir()
+	cfg := config.DefaultConfig()
+	cfg.Dir = dir
+	cfg.Memory = "1G"
+	cfg.GCType = "ZGC"
+	if err := setupTestFS(t).DeployStartScript(cfg); err != nil {
+		t.Fatalf("DeployStartScript() error: %v", err)
+	}
+
+	// A stand-in java that prints its arguments.
+	javaHome := filepath.Join(dir, "jdk")
+	writeScript(t, filepath.Join(javaHome, "bin", "java"), `echo "java $*"`+"\n")
+
+	cmd := exec.CommandContext(t.Context(), bash, filepath.Join(dir, "start.sh"))
+	cmd.Env = append(os.Environ(), "JAVA_HOME="+javaHome)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("start.sh failed: %v\n%s", err, out)
+	}
+	for _, want := range []string{"(ZGC GC)", "java -Xms1G -Xmx1G -XX:+UseZGC", "-jar server.jar nogui"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("output is missing %q:\n%s", want, out)
+		}
+	}
+}
