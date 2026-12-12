@@ -152,10 +152,15 @@ export class AdminControlPlane {
    * (curl, scripts) are not from a browser and pass.
    */
   private isCrossOrigin(req: Request): boolean {
+    // The browser sets Sec-Fetch-Site and a page cannot change it, so when
+    // it is there it decides. Comparing Origin with Host as well would
+    // refuse the dashboard's own requests behind a reverse proxy that
+    // rewrites Host.
     const site = req.headers.get("sec-fetch-site");
-    if (site !== null && site !== "same-origin" && site !== "none") {
-      return true;
+    if (site !== null) {
+      return site !== "same-origin" && site !== "none";
     }
+    // Browsers that do not send Sec-Fetch-Site.
     const origin = req.headers.get("origin");
     if (origin === null) {
       return false;

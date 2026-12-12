@@ -29,6 +29,9 @@ test("blocked commands, however they are spelled", () => {
     "minecraft:execute run minecraft:op Steve",
     "execute if entity @a run execute as @p run ban Steve",
     "execute as run run stop",
+    // So does return.
+    "return run stop",
+    "minecraft:return run op Steve",
   ];
   for (const cmd of blocked) {
     expect({ cmd, allowed: filter.isAllowed(cmd) }).toEqual({ cmd, allowed: false });

@@ -36,6 +36,44 @@ describe("connect", () => {
     expect(server.open.size).toBe(0);
   });
 
+  test("disconnect() while the connection is on its way: the client stays down", async () => {
+    server = fakeRcon();
+    client = new RconClient("127.0.0.1", server.port, PASSWORD, FAST);
+
+    const connecting = settled(client.connect());
+    client.disconnect();
+
+    expect(await connecting).toEqual({ error: "RCON connection attempt was replaced" });
+    expect(client.isConnected).toBe(false);
+    await Bun.sleep(50);
+    expect(server.open.size).toBe(0);
+  });
+
+  test("two connect() calls at once both settle, and one connection is left", async () => {
+    server = fakeRcon();
+    client = new RconClient("127.0.0.1", server.port, PASSWORD, FAST);
+
+    const [first, second] = await Promise.all([settled(client.connect()), settled(client.connect())]);
+
+    expect(first).toEqual({ error: "RCON connection attempt was replaced" });
+    expect(second).toEqual({ ok: undefined });
+    expect(await settled(client.command("list"))).toEqual({ ok: "echo:list" });
+    await Bun.sleep(50);
+    expect(server.open.size).toBe(1);
+  });
+
+  test("an auth response with another request's id is not a login", async () => {
+    server = fakeRcon({
+      onAuth(socket, id) {
+        socket.write(packet(id + 100, TYPE_AUTH_RESPONSE, ""));
+      },
+    });
+    client = new RconClient("127.0.0.1", server.port, PASSWORD, FAST);
+
+    expect(await settled(client.connect())).toEqual({ error: "RCON authentication timed out" });
+    expect(client.isConnected).toBe(false);
+  });
+
   test("a server that never answers the password times out", async () => {
     server = fakeRcon({ onAuth() {} });
     client = new RconClient("127.0.0.1", server.port, PASSWORD, FAST);
@@ -125,7 +163,7 @@ describe("command", () => {
     expect(await settled(c.command("say " + "x".repeat(1442)))).toEqual({ ok: "echo:say " + "x".repeat(1442) });
   });
 
-  test("a response that never comes times out, and later commands still run", async () => {
+  test("a response that never comes times out and ends the connection; a new one works", async () => {
     let lose = true;
     const c = await connected({
       onCommand(socket, id, body) {
@@ -136,6 +174,8 @@ describe("command", () => {
         socket.write(packet(id, TYPE_RESPONSE, `echo:${body}`));
       },
     });
+    const drops: string[] = [];
+    c.onDrop = (error) => drops.push(error.message);
 
     // The command queued behind the lost one waited as long: it is rejected
     // with it, and was never sent.
@@ -143,21 +183,59 @@ describe("command", () => {
 
     expect(lost).toEqual({ error: "RCON command timed out" });
     expect(behind).toEqual({ error: "RCON command timed out" });
+    // The server has not answered "lost" yet. A second request sent now
+    // could reach it in the same read as the first, and it closes the
+    // connection for that. So the client closes it and says so.
+    expect(c.isConnected).toBe(false);
+    expect(drops).toEqual(["RCON command timed out"]);
+    expect(await settled(c.command("refused"))).toEqual({ error: "RCON not connected" });
+
+    await c.connect();
     expect(await settled(c.command("next"))).toEqual({ ok: "echo:next" });
     expect(server!.commands).toEqual(["lost", "next"]);
+    expect(server!.dropped).toBe(0);
   });
 
-  test("the server closing rejects everything waiting", async () => {
+  test("a command with a NUL or a line break is refused, and the connection survives", async () => {
+    const c = await connected();
+
+    // The server runs what is in front of the NUL: "stop".
+    for (const cmd of ["stop\u0000 harmless", "say a\nsay b", "say a\r"]) {
+      expect({ cmd, result: await settled(c.command(cmd)) }).toEqual({
+        cmd,
+        result: { error: "RCON command contains a NUL or a line break" },
+      });
+    }
+    expect(await settled(c.command("list"))).toEqual({ ok: "echo:list" });
+    expect(server!.commands).toEqual(["list"]);
+  });
+
+  test("the server closing rejects everything waiting, and onDrop hears of it once", async () => {
     const c = await connected({
       onCommand(socket) {
         socket.end();
       },
     });
+    const drops: string[] = [];
+    c.onDrop = (error) => drops.push(error.message);
 
     const results = await Promise.all([settled(c.command("a")), settled(c.command("b"))]);
 
     expect(results).toEqual([{ error: "RCON connection closed" }, { error: "RCON connection closed" }]);
     expect(await settled(c.command("c"))).toEqual({ error: "RCON not connected" });
+    await Bun.sleep(50);
+    expect(drops).toEqual(["RCON connection closed"]);
+  });
+
+  test("disconnect() is not a drop", async () => {
+    const c = await connected();
+    const drops: string[] = [];
+    c.onDrop = (error) => drops.push(error.message);
+
+    c.disconnect();
+    await Bun.sleep(50);
+
+    expect(drops).toEqual([]);
   });
 
   test("an auth response is not taken for a command response", async () => {

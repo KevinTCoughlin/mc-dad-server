@@ -13,7 +13,7 @@ function commandName(token: string): string {
 
 /**
  * The command names a command line can run. That is its own name, and for
- * `execute`, the name after each `run`. Paper also accepts every command
+ * `execute` and `return`, the name after each `run`. Paper also accepts every command
  * with its namespace in front (`minecraft:stop`, `bukkit:reload`), so a
  * namespaced name is listed with and without it.
  *
@@ -27,7 +27,7 @@ function commandNames(cmd: string): string[] {
   const names = [commandName(tokens[0] ?? "")];
   const bare = (name: string) => name.slice(name.indexOf(":") + 1);
 
-  if (bare(names[0]) === "execute") {
+  if (bare(names[0]) === "execute" || bare(names[0]) === "return") {
     for (let i = 1; i < tokens.length - 1; i++) {
       if (tokens[i].toLowerCase() === "run") {
         names.push(commandName(tokens[i + 1]));

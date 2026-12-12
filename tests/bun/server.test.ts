@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { McServer } from "../../embedded/bun/runtime/server";
-import { fakeRcon, settled, type FakeRcon } from "./helpers";
+import { TYPE_RESPONSE, fakeRcon, packet, settled, waitFor, type FakeRcon } from "./helpers";
 
 let rcon: FakeRcon | undefined;
 let mc: McServer | undefined;
@@ -42,8 +42,72 @@ describe("connectRcon", () => {
   });
 });
 
+describe("a lost RCON connection", () => {
+  test("is opened again while the server runs", async () => {
+    let close = true;
+    rcon = fakeRcon({
+      onCommand(socket, id, body) {
+        if (close) {
+          close = false;
+          socket.end();
+          return;
+        }
+        socket.write(packet(id, TYPE_RESPONSE, `echo:${body}`));
+      },
+    });
+    mc = new McServer("127.0.0.1", rcon.port, "test-password");
+    expect(await mc.connectRcon(1, 10)).toBe(true);
+
+    expect(await settled(mc.command("first"))).toEqual({ error: "RCON connection closed" });
+    expect(mc.rconConnected).toBe(false);
+
+    // Nothing but a "Done" line in the log used to connect again.
+    expect(await waitFor(() => mc!.rconConnected, 4000)).toBe(true);
+    expect(await mc.command("second")).toBe("echo:second");
+    expect(rcon.connections).toBe(2);
+  });
+
+  test("is left alone when the log says the server is stopping", async () => {
+    rcon = fakeRcon({
+      onCommand(socket) {
+        socket.end();
+      },
+    });
+    mc = new McServer("127.0.0.1", rcon.port, "test-password");
+    expect(await mc.connectRcon(1, 10)).toBe(true);
+
+    await mc.events.emit("serverStop", { timestamp: new Date() });
+    await settled(mc.command("first"));
+    await Bun.sleep(1500);
+
+    expect(mc.rconConnected).toBe(false);
+    expect(rcon.connections).toBe(1);
+  });
+});
+
+describe("commands", () => {
+  test("one with a NUL or a line break is refused before the blocklist is asked", async () => {
+    rcon = fakeRcon();
+    mc = new McServer("127.0.0.1", rcon.port, "test-password");
+    expect(await mc.connectRcon(1, 10)).toBe(true);
+
+    // The blocklist sees the name "stop\0x", which is not on it. The server
+    // would run "stop".
+    expect(await mc.command("stop\u0000x")).toBe("");
+    expect(await mc.command("say a\nsay b")).toBe("");
+    expect(await mc.command("list")).toBe("echo:list");
+    expect(rcon.commands).toEqual(["list"]);
+  });
+});
+
 describe("rate limit settings", () => {
-  for (const [name, value] of [["RCON_RATE_LIMIT", "abc"], ["RCON_RATE_BURST", ""]] as const) {
+  const unusable = [
+    ["RCON_RATE_LIMIT", "abc"], ["RCON_RATE_BURST", ""],
+    // Each of these let no command through: no token to start with, or none ever added.
+    ["RCON_RATE_BURST", "0"], ["RCON_RATE_BURST", "-1"], ["RCON_RATE_BURST", "0.5"],
+    ["RCON_RATE_LIMIT", "12abc"], ["RCON_RATE_LIMIT", "1e3"],
+  ] as const;
+  for (const [name, value] of unusable) {
     test(`${name}="${value}" falls back to the default instead of dropping every command`, async () => {
       process.env[name] = value;
       rcon = fakeRcon();

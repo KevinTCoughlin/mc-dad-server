@@ -134,7 +134,11 @@ describe("requests from other origins", () => {
   test("the dashboard's own requests, and ones that are not from a browser, pass", async () => {
     expect((await action({ action: "say", message: "a" }, { Origin: base, "Sec-Fetch-Site": "same-origin" })).status).toBe(200);
     expect((await action({ action: "say", message: "b" })).status).toBe(200);
-    expect(rcon.commands).toEqual(["say a", "say b"]);
+    // Behind a reverse proxy that rewrites Host, Origin names the public
+    // address and Host the local one. The browser's own verdict decides.
+    const proxied = { Origin: "https://mc.example.com", "Sec-Fetch-Site": "same-origin" };
+    expect((await action({ action: "say", message: "c" }, proxied)).status).toBe(200);
+    expect(rcon.commands).toEqual(["say a", "say b", "say c"]);
   });
 });
 

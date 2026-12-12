@@ -47,6 +47,16 @@ export class RconClient {
   private inFlight: Request | null = null;
   private authenticated = false;
   private buffer = Buffer.alloc(0);
+  // Counts connect() and disconnect() calls. A socket that opens for a call
+  // that is no longer the latest one is closed again.
+  private attempt = 0;
+
+  /**
+   * Called when a connection that was up is lost: the server closed it, a
+   * command timed out, or the stream could not be followed. Not called for
+   * disconnect(), nor for a connection that never got past the password.
+   */
+  onDrop: ((error: Error) => void) | null = null;
 
   constructor(
     private host: string,
@@ -58,12 +68,25 @@ export class RconClient {
   async connect(): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       const self = this;
+      const attempt = ++this.attempt;
 
       Bun.connect({
         hostname: self.host,
         port: self.port,
         socket: {
           open(socket) {
+            // disconnect() or another connect() was called while this one
+            // was on its way. Without this check the client would come up
+            // connected after a disconnect, or two connections would share
+            // one set of requests.
+            if (attempt !== self.attempt) {
+              socket.end();
+              reject(new Error("RCON connection attempt was replaced"));
+              return;
+            }
+            if (self.socket) {
+              self.drop(self.socket, new Error("RCON reconnecting"), true);
+            }
             self.socket = socket;
             // Bytes left over from an earlier connection are not part of
             // this one.
@@ -112,6 +135,12 @@ export class RconClient {
     if (!this.socket || !this.authenticated) {
       throw new Error("RCON not connected");
     }
+    // The server reads a command up to its first NUL, so what runs would not
+    // be what the caller, or a blocklist, looked at. A line break cannot be
+    // part of a command either, and writes a second line to the server log.
+    if (/[\0\r\n]/.test(cmd)) {
+      throw new Error("RCON command contains a NUL or a line break");
+    }
     const bytes = Buffer.byteLength(cmd, "utf-8");
     if (bytes > MAX_COMMAND_BYTES) {
       throw new Error(`RCON command too long (${bytes} bytes, the server accepts ${MAX_COMMAND_BYTES})`);
@@ -132,8 +161,9 @@ export class RconClient {
   }
 
   disconnect(): void {
+    this.attempt++;
     if (this.socket) {
-      this.drop(this.socket, new Error("RCON disconnected"));
+      this.drop(this.socket, new Error("RCON disconnected"), true);
     }
     this.authenticated = false;
   }
@@ -164,30 +194,27 @@ export class RconClient {
   }
 
   /**
-   * The server did not answer `request` in time. The requests queued behind
-   * it have waited as long, so they are rejected with it instead of piling
-   * up behind a server that has stopped answering. The connection stays:
-   * requests made from now on are sent.
+   * The server did not answer `request` in time. It has not read the request
+   * yet, or is still working on it, and it closes a connection on which a
+   * second request arrives in the same read. So nothing more can be sent on
+   * this connection safely: it is closed, and the requests queued behind,
+   * which have waited as long, are rejected with this one. onDrop tells the
+   * owner, who can connect again.
    */
   private expire(request: Request): void {
-    if (this.inFlight !== request) return;
-    const error = new Error("RCON command timed out");
-    const behind = this.queue;
-    this.queue = [];
-    this.finish(request, () => request.reject(error));
-    for (const queued of behind) {
-      queued.reject(error);
-    }
+    if (this.inFlight !== request || !this.socket) return;
+    this.drop(this.socket, new Error("RCON command timed out"));
   }
 
   /**
    * Ends the connection on `socket` and rejects every request waiting on
    * it. Does nothing when `socket` is no longer the current connection: its
    * requests were already rejected, and the ones waiting now belong to the
-   * connection that replaced it.
+   * connection that replaced it. `quiet` is for a drop the owner asked for.
    */
-  private drop(socket: Socket, error: Error): void {
+  private drop(socket: Socket, error: Error, quiet = false): void {
     if (this.socket !== socket) return;
+    const wasUp = this.authenticated;
     this.socket = null;
     this.authenticated = false;
     this.buffer = Buffer.alloc(0);
@@ -200,6 +227,7 @@ export class RconClient {
       request.reject(error);
     }
     socket.end();
+    if (wasUp && !quiet) this.onDrop?.(error);
   }
 
   private encodePacket(id: number, type: number, body: string): Buffer {
@@ -244,6 +272,7 @@ export class RconClient {
       // Auth response: the request's own id on success, -1 on failure.
       if (request.auth) {
         if (type !== PACKET_TYPE_AUTH_RESPONSE) continue;
+        if (id !== -1 && id !== request.id) continue;
         if (id === -1) {
           // The server keeps the connection open after a wrong password.
           // Close it: connect() opens a new one for the next attempt.
