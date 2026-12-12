@@ -95,6 +95,25 @@ export class McServer {
     return this.rcon.command(cmd);
   }
 
+  /** Whether the RCON connection is up right now. */
+  get rconConnected(): boolean {
+    return this.rcon.isConnected;
+  }
+
+  /**
+   * Send a command for the server operator: the admin dashboard's buttons.
+   * The blocklist keeps scripts away from commands like `stop` and
+   * `whitelist`, which are the very ones the dashboard exists to send, so it
+   * is not applied here. Unlike command(), this throws when the command
+   * cannot be sent, so the dashboard can say so.
+   */
+  async operatorCommand(cmd: string): Promise<string> {
+    if (!this.rcon.isConnected) {
+      throw new Error("RCON not connected");
+    }
+    return this.rcon.command(cmd);
+  }
+
   /** Broadcast a message to all players. */
   async say(message: string): Promise<string> {
     return this.command(`say ${message}`);
