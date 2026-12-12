@@ -24,7 +24,7 @@ type Deployer struct {
 }
 
 // NewDeployer returns a Deployer reading from fsys, which must contain the
-// "embedded/" tree from cmd/mc-dad-server.
+// "embedded/" tree (mcdadserver.Embedded in the binary).
 func NewDeployer(fsys fs.FS) *Deployer {
 	return &Deployer{fsys: fsys}
 }

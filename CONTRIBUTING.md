@@ -52,6 +52,7 @@ just container-shell   # shell into the container
 
 ```
 cmd/mc-dad-server/     Entry point — CLI binary
+embedded.go            go:embed directive for embedded/ (root package mcdadserver)
 internal/
   cli/                 Kong CLI structs and command handlers
   config/              Server configuration and validation
