@@ -69,7 +69,8 @@ export class McServer {
         return true;
       } catch (err) {
         if (i < maxRetries) {
-          console.log(`[mc-scripts] RCON connection attempt ${i}/${maxRetries} failed, retrying in ${delayMs / 1000}s...`);
+          const reason = err instanceof Error ? err.message : String(err);
+          console.log(`[mc-scripts] RCON connection attempt ${i}/${maxRetries} failed (${reason}), retrying in ${delayMs / 1000}s...`);
           await Bun.sleep(delayMs);
         }
       }
