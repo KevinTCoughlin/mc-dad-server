@@ -6,6 +6,37 @@ const DEFAULT_BLOCKED = [
   "save-off", "save-all", "save-on",
 ];
 
+/** A command name as the blocklist spells it: no leading slash, lower case. */
+function commandName(token: string): string {
+  return token.replace(/^\//, "").toLowerCase();
+}
+
+/**
+ * The command names a command line can run. That is its own name, and for
+ * `execute`, the name after each `run`. Paper also accepts every command
+ * with its namespace in front (`minecraft:stop`, `bukkit:reload`), so a
+ * namespaced name is listed with and without it.
+ *
+ * Every `run` in an execute line counts, not only the first: which one
+ * starts the command depends on how the server parses the arguments before
+ * it. A message that contains "run stop" is refused too. For a blocklist
+ * that is the safe way to be wrong.
+ */
+function commandNames(cmd: string): string[] {
+  const tokens = cmd.trim().split(/\s+/);
+  const names = [commandName(tokens[0] ?? "")];
+  const bare = (name: string) => name.slice(name.indexOf(":") + 1);
+
+  if (bare(names[0]) === "execute") {
+    for (let i = 1; i < tokens.length - 1; i++) {
+      if (tokens[i].toLowerCase() === "run") {
+        names.push(commandName(tokens[i + 1]));
+      }
+    }
+  }
+  return names.flatMap((name) => (name.includes(":") ? [name, bare(name)] : [name]));
+}
+
 export class CommandFilter {
   private blocked: Set<string>;
 
@@ -24,9 +55,7 @@ export class CommandFilter {
   }
 
   isAllowed(cmd: string): boolean {
-    const root = cmd.trim().split(/\s+/)[0]?.replace(/^\//, "").toLowerCase();
-    if (!root) return true;
-    if (this.blocked.has(root)) {
+    if (commandNames(cmd).some((name) => this.blocked.has(name))) {
       console.warn(`[mc-scripts] Blocked RCON command: ${cmd}`);
       return false;
     }
