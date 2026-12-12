@@ -37,11 +37,13 @@ func TestBunStartScriptStopsSidecarAndKeepsJavaExitStatus(t *testing.T) {
 			}
 
 			pidFile := filepath.Join(dir, "sidecar.pid")
+			envFile := filepath.Join(dir, "sidecar.env")
 
 			// A stand-in sidecar that records its PID and then stays up.
 			bunDir := filepath.Join(dir, "bun-scripts")
 			writeScript(t, filepath.Join(bunDir, "mc-dad-admin"),
-				"echo $$ > "+shellQuote(pidFile)+".tmp\n"+
+				`echo "port=${MC_ADMIN_PORT-unset} dir=$MC_SERVER_DIR" > `+shellQuote(envFile)+"\n"+
+					"echo $$ > "+shellQuote(pidFile)+".tmp\n"+
 					"mv "+shellQuote(pidFile)+".tmp "+shellQuote(pidFile)+"\n"+
 					"exec sleep 300\n")
 
@@ -60,7 +62,7 @@ func TestBunStartScriptStopsSidecarAndKeepsJavaExitStatus(t *testing.T) {
 				t.Fatal(err)
 			}
 			cmd := exec.CommandContext(t.Context(), bash, filepath.Join(dir, "start.sh"))
-			cmd.Env = append(os.Environ(), "JAVA_HOME="+javaHome)
+			cmd.Env = append(withoutAdminVars(os.Environ()), "JAVA_HOME="+javaHome)
 			cmd.Stdout = logFile
 			cmd.Stderr = logFile
 			runErr := cmd.Run()
@@ -76,6 +78,13 @@ func TestBunStartScriptStopsSidecarAndKeepsJavaExitStatus(t *testing.T) {
 			}
 			if got != javaExit {
 				t.Errorf("start.sh exited %d, want java's status %d\n%s", got, javaExit, out)
+			}
+
+			// The script must not pass its own default for the dashboard
+			// port: a variable in the environment beats bun-scripts/.env.
+			sidecarEnv, _ := os.ReadFile(envFile)
+			if got := strings.TrimSpace(string(sidecarEnv)); !strings.HasPrefix(got, "port=unset dir=/") {
+				t.Errorf("sidecar environment = %q, want MC_ADMIN_PORT unset and MC_SERVER_DIR set", got)
 			}
 
 			raw, err := os.ReadFile(pidFile)
@@ -137,4 +146,16 @@ func TestStartScriptRunsOnTheSystemBash(t *testing.T) {
 			t.Errorf("output is missing %q:\n%s", want, out)
 		}
 	}
+}
+
+// withoutAdminVars drops the dashboard variables, so a value in the
+// developer's own environment cannot change what the sidecar sees.
+func withoutAdminVars(env []string) []string {
+	kept := make([]string, 0, len(env))
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, "MC_ADMIN_") {
+			kept = append(kept, kv)
+		}
+	}
+	return kept
 }
