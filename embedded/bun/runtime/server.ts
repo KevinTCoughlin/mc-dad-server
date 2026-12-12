@@ -29,6 +29,12 @@ function envNumber(name: string, fallback: number): number {
 }
 
 const RCON_RECONNECT_WAIT_MS = 1000;
+// A server that accepts the password and then closes the connection would
+// otherwise be connected to once a second for ever. Each drop that follows
+// a short-lived connection doubles the wait, up to this limit; a connection
+// that lasts RCON_STABLE_MS starts over at RCON_RECONNECT_WAIT_MS.
+const RCON_RECONNECT_MAX_WAIT_MS = 60_000;
+const RCON_STABLE_MS = 30_000;
 // See RconClient.command().
 const NOT_A_COMMAND = /[\0\r\n]/;
 
@@ -50,6 +56,8 @@ export class McServer {
   // close, and that is not a reason to connect again.
   private serverStopping = false;
   private closed = false;
+  private rconUpSince = 0;
+  private rconReconnectWaitMs = RCON_RECONNECT_WAIT_MS;
 
   constructor(rconHost: string, rconPort: number, rconPassword: string) {
     this.rconHost = rconHost;
@@ -100,7 +108,12 @@ export class McServer {
    * read "Stopping server" when the cause is a shutdown.
    */
   private async reconnectRcon(error: Error): Promise<void> {
-    await Bun.sleep(RCON_RECONNECT_WAIT_MS);
+    if (Date.now() - this.rconUpSince >= RCON_STABLE_MS) {
+      this.rconReconnectWaitMs = RCON_RECONNECT_WAIT_MS;
+    }
+    const waitMs = this.rconReconnectWaitMs;
+    this.rconReconnectWaitMs = Math.min(waitMs * 2, RCON_RECONNECT_MAX_WAIT_MS);
+    await Bun.sleep(waitMs);
     if (this.serverStopping || this.closed) return;
     console.warn(`[mc-scripts] RCON connection lost (${error.message}), connecting again...`);
     await this.connectRcon(5, 2000);
@@ -111,6 +124,7 @@ export class McServer {
       if (this.closed) return false;
       try {
         await this.rcon.connect();
+        this.rconUpSince = Date.now();
         console.log("[mc-scripts] RCON connected");
         this.events.emit("rconReady", { timestamp: new Date() });
         return true;

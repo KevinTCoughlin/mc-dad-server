@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { McServer } from "../../embedded/bun/runtime/server";
-import { TYPE_RESPONSE, fakeRcon, packet, settled, waitFor, type FakeRcon } from "./helpers";
+import { TYPE_AUTH_RESPONSE, TYPE_RESPONSE, fakeRcon, packet, settled, waitFor, type FakeRcon } from "./helpers";
 
 let rcon: FakeRcon | undefined;
 let mc: McServer | undefined;
@@ -65,6 +65,24 @@ describe("a lost RCON connection", () => {
     expect(await waitFor(() => mc!.rconConnected, 4000)).toBe(true);
     expect(await mc.command("second")).toBe("echo:second");
     expect(rcon.connections).toBe(2);
+  });
+
+  test("is retried more and more slowly when every new connection is closed at once", async () => {
+    rcon = fakeRcon({
+      onAuth(socket, id) {
+        socket.write(packet(id, TYPE_AUTH_RESPONSE, ""));
+        setTimeout(() => socket.end(), 20);
+      },
+    });
+    mc = new McServer("127.0.0.1", rcon.port, "test-password");
+    expect(await mc.connectRcon(1, 10)).toBe(true);
+
+    // Waits of 1 s, then 2 s, then 4 s: connections at about 0, 1 and 3
+    // seconds. One a second, as it was, makes four or five by now.
+    await Bun.sleep(3700);
+
+    expect(rcon.connections).toBeGreaterThanOrEqual(2);
+    expect(rcon.connections).toBeLessThanOrEqual(3);
   });
 
   test("is left alone when the log says the server is stopping", async () => {
