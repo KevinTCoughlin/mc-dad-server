@@ -112,31 +112,43 @@ async function tailLog() {
   // Read current size to start tailing from EOF
   const stat = await file.stat();
   let offset = stat?.size ?? 0;
+  let inode = stat?.ino ?? 0;
   let partial = "";
+  // A streaming decoder: a poll can end in the middle of a multi-byte
+  // character, and decoding each chunk on its own would turn both halves
+  // into U+FFFD.
+  let decoder = new TextDecoder("utf-8");
 
   // Poll for new data
   setInterval(async () => {
     try {
       const currentStat = await Bun.file(logPath).stat();
       const currentSize = currentStat?.size ?? 0;
+      const currentInode = currentStat?.ino ?? 0;
 
-      if (currentSize < offset) {
-        // Log was rotated/truncated, restart from beginning
+      // The log was rotated or truncated: restart from the beginning. The
+      // size alone does not show a rotation when the new log has already
+      // outgrown the old one, which happens when the old one was short.
+      if (currentSize < offset || currentInode !== inode) {
         offset = 0;
+        inode = currentInode;
         partial = "";
+        decoder = new TextDecoder("utf-8");
       }
 
       if (currentSize > offset) {
         const f = Bun.file(logPath);
-        const chunk = await f.slice(offset, currentSize).text();
+        const bytes = await f.slice(offset, currentSize).bytes();
         offset = currentSize;
 
-        const text = partial + chunk;
+        const text = partial + decoder.decode(bytes, { stream: true });
         const lines = text.split("\n");
         // Last element may be a partial line
         partial = lines.pop() ?? "";
 
-        for (const line of lines) {
+        for (const rawLine of lines) {
+          // A server on Windows ends its log lines with CRLF.
+          const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
           if (line.trim()) {
             admin.recordLog(line);
             mc.logParser.parseLine(line);

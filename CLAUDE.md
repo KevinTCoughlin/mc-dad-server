@@ -12,6 +12,7 @@ go test -race ./...                    # test (all packages)
 go vet ./...                           # vet
 golangci-lint run                      # lint (install: just tools — pins v2.16.0 and builds it with this repo's toolchain)
 gofumpt -w .                           # format (install: go install mvdan.cc/gofumpt@latest)
+bun test tests/bun                     # Bun sidecar tests (fake servers on 127.0.0.1)
 ```
 
 Or via justfile: `just build`, `just test`, `just lint`, `just check` (all).

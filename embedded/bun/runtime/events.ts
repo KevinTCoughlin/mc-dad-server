@@ -24,7 +24,9 @@ export class EventBus {
     const list = this.handlers.get(event);
     if (!list) return;
 
-    for (const handler of list) {
+    // A copy: a handler that removes itself with off() would otherwise
+    // shift the list and make the handler after it miss this event.
+    for (const handler of [...list]) {
       try {
         await handler(data);
       } catch (err) {

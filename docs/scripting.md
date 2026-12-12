@@ -56,6 +56,8 @@ await mc.tp("player", 0, 64, 0);       // teleport
 
 All commands flow through the command filter and rate limiter (see [Security](#security) below).
 
+Commands are sent to the server one at a time, in the order they were issued. The promise rejects when the connection closes, when the server has not answered after 30 seconds, or when the command is longer than 1446 bytes (the most the server reads). `mc.command()` returns an empty string when RCON is not connected or the command was filtered or rate-limited.
+
 ## Scheduler
 
 ```typescript
@@ -101,7 +103,9 @@ mc.webhooks.addRoute({
 mc.webhooks.start(9090);
 ```
 
-The webhook server binds to `127.0.0.1` by default. See [Configuration](#configuration) for overrides.
+The webhook server binds to `127.0.0.1` by default. See [Configuration](#configuration) for overrides. Request bodies are limited to 1 MiB.
+
+A webhook has no authentication of its own, and anything on the machine can call it, including a web page open in a browser there. Check what a handler passes to `mc.command()` or `mc.say()`: `bun-scripts/scripts/example.ts` shows one way.
 
 ## NPM Packages
 
@@ -131,6 +135,10 @@ Dangerous RCON commands are blocked by default:
 `op`, `deop`, `stop`, `ban`, `ban-ip`, `pardon`, `pardon-ip`, `whitelist`, `save-off`, `save-all`, `save-on`
 
 Blocked attempts are logged: `[mc-scripts] Blocked RCON command: ...`
+
+A blocked command is also blocked with a namespace in front (`minecraft:stop`) and behind `execute ... run`.
+
+The blocklist applies to scripts. The admin dashboard's own Stop, Say and Whitelist buttons are not subject to it.
 
 Scripts can adjust the filter at runtime:
 

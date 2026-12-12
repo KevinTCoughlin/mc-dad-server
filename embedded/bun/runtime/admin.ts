@@ -15,6 +15,10 @@ interface SseClient {
 }
 
 const INVALID_MESSAGE_CHARS = /[\n\r\0]/;
+const WHITELIST_MODES = new Set(["on", "off", "list", "reload", "add", "remove"]);
+// The dashboard posts a few dozen bytes. Bun's default limit is 128 MB, and
+// reading a body that size under start.sh's memory limit aborts the sidecar.
+const MAX_BODY_BYTES = 64 * 1024;
 const ALLOWED_START_COMMANDS = new Set(["./start.sh", "start.sh", "mc-dad-server", "mc-dad-server.exe"]);
 
 export class AdminControlPlane {
@@ -24,7 +28,6 @@ export class AdminControlPlane {
   private readonly maxLogLines = 400;
   private readonly clients = new Set<SseClient>();
   private serverRunning = false;
-  private rconReady = false;
   private started = false;
   private server: ReturnType<typeof Bun.serve> | null = null;
 
@@ -44,6 +47,7 @@ export class AdminControlPlane {
       this.server = Bun.serve({
         hostname: this.host,
         port: this.port,
+        maxRequestBodySize: MAX_BODY_BYTES,
         fetch: (req) => this.handleRequest(req),
       });
       this.started = true;
@@ -95,7 +99,6 @@ export class AdminControlPlane {
       this.broadcastStatus();
     });
     this.mc.on("rconReady", () => {
-      this.rconReady = true;
       this.serverRunning = true;
       this.broadcastStatus();
     });
@@ -127,6 +130,9 @@ export class AdminControlPlane {
     }
 
     if (req.method === "POST" && url.pathname === "/api/rcon") {
+      if (this.isCrossOrigin(req)) {
+        return this.jsonResponse({ ok: false, error: "cross-origin request refused" }, 403);
+      }
       return this.handleAction(req);
     }
 
@@ -137,11 +143,44 @@ export class AdminControlPlane {
     return new Response("Not found", { status: 404 });
   }
 
+  /**
+   * True for a request that a page from another origin made the browser
+   * send. The body is JSON, but nothing here depends on the Content-Type, so
+   * any web page the operator has open could post an action as a plain form
+   * or a no-cors fetch. Browsers name the sending page in Origin, and in
+   * Sec-Fetch-Site whether it is this one. Requests without either header
+   * (curl, scripts) are not from a browser and pass.
+   */
+  private isCrossOrigin(req: Request): boolean {
+    // The browser sets Sec-Fetch-Site and a page cannot change it, so when
+    // it is there it decides. Comparing Origin with Host as well would
+    // refuse the dashboard's own requests behind a reverse proxy that
+    // rewrites Host.
+    const site = req.headers.get("sec-fetch-site");
+    if (site !== null) {
+      return site !== "same-origin" && site !== "none";
+    }
+    // Browsers that do not send Sec-Fetch-Site.
+    const origin = req.headers.get("origin");
+    if (origin === null) {
+      return false;
+    }
+    try {
+      return new URL(origin).host !== (req.headers.get("host") ?? new URL(req.url).host);
+    } catch {
+      // "null", the origin of sandboxed pages and local files
+      return true;
+    }
+  }
+
   private async handleAction(req: Request): Promise<Response> {
     let body: AdminActionRequest;
     try {
       body = (await req.json()) as AdminActionRequest;
     } catch {
+      return this.jsonResponse({ ok: false, error: "invalid JSON body" }, 400);
+    }
+    if (typeof body !== "object" || body === null) {
       return this.jsonResponse({ ok: false, error: "invalid JSON body" }, 400);
     }
 
@@ -150,15 +189,15 @@ export class AdminControlPlane {
         case "start":
           return this.handleStartAction();
         case "stop": {
-          const response = await this.mc.command("stop");
+          const response = await this.mc.operatorCommand("stop");
           return this.jsonResponse({ ok: true, response });
         }
         case "say": {
-          const message = body.message?.trim() ?? "";
+          const message = typeof body.message === "string" ? body.message.trim() : "";
           if (!message || message.length > 256 || INVALID_MESSAGE_CHARS.test(message)) {
             return this.jsonResponse({ ok: false, error: "invalid message" }, 400);
           }
-          const response = await this.mc.say(message);
+          const response = await this.mc.operatorCommand(`say ${message}`);
           return this.jsonResponse({ ok: true, response });
         }
         case "whitelist": {
@@ -166,7 +205,7 @@ export class AdminControlPlane {
           if (!command) {
             return this.jsonResponse({ ok: false, error: "invalid whitelist action" }, 400);
           }
-          const response = await this.mc.command(command);
+          const response = await this.mc.operatorCommand(command);
           return this.jsonResponse({ ok: true, response });
         }
         default:
@@ -221,11 +260,14 @@ export class AdminControlPlane {
 
   private buildWhitelistCommand(body: AdminActionRequest): string {
     const mode = body.mode ?? "list";
+    if (!WHITELIST_MODES.has(mode)) {
+      return "";
+    }
     if (mode === "on" || mode === "off" || mode === "list" || mode === "reload") {
       return `whitelist ${mode}`;
     }
 
-    const player = body.player?.trim() ?? "";
+    const player = typeof body.player === "string" ? body.player.trim() : "";
     if (!/^[A-Za-z0-9_]{3,16}$/.test(player)) {
       return "";
     }
@@ -287,7 +329,7 @@ export class AdminControlPlane {
   private statusPayload() {
     return {
       serverRunning: this.serverRunning,
-      rconConnected: this.rconReady,
+      rconConnected: this.mc.rconConnected,
       playerCount: this.mc.players.count,
       players: this.mc.players.online.map((p) => ({
         name: p.name,

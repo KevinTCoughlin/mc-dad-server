@@ -190,3 +190,7 @@ container-status:
       exit
     fi
     systemctl --user status minecraft
+
+# Run the Bun sidecar tests (needs bun; they use fake servers on 127.0.0.1)
+test-bun:
+    bun test tests/bun

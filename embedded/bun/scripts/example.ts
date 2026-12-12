@@ -49,14 +49,24 @@ mc.webhooks.addRoute({
   method: "POST",
   handler: async (req) => {
     try {
-      const body = (await req.json()) as { message?: string };
-      if (!body.message) {
+      const body = (await req.json()) as { message?: unknown };
+      const message = typeof body?.message === "string" ? body.message.trim() : "";
+      if (!message) {
         return new Response(JSON.stringify({ error: "missing message" }), {
           status: 400,
           headers: { "Content-Type": "application/json" },
         });
       }
-      await mc.say(body.message);
+      // Whatever arrives here is broadcast to every player and written to
+      // the server log, so take one short line of text and nothing else. A
+      // line break would put a second, forged line in the log.
+      if (message.length > 256 || /[\x00-\x1f\x7f\u2028\u2029]/.test(message)) {
+        return new Response(JSON.stringify({ error: "invalid message" }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      await mc.say(message);
       return new Response(JSON.stringify({ ok: true }), {
         headers: { "Content-Type": "application/json" },
       });

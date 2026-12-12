@@ -103,6 +103,81 @@ func TestBunStartScriptStopsSidecarAndKeepsJavaExitStatus(t *testing.T) {
 	}
 }
 
+// The sidecar gets the RCON password from server.properties. The value must
+// arrive exactly as the server reads it, or the server refuses it.
+func TestBunStartScriptPassesTheRCONPassword(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
+	}
+
+	tests := []struct {
+		name       string
+		properties string
+		want       string
+	}{
+		{"unix line endings", "enable-rcon=true\nrcon.password=s3cret\nrcon.port=25575\n", "s3cret"},
+		{"windows line endings", "enable-rcon=true\r\nrcon.password=s3cret\r\nrcon.port=25575\r\n", "s3cret"},
+		{"shell metacharacters", "rcon.password=a b$HOME`id`\"'*;&|\n", "a b$HOME`id`\"'*;&|"},
+		{"last line without a newline", "rcon.password=s3cret", "s3cret"},
+		{"no password line", "enable-rcon=false\n", ""},
+		{"no server.properties", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			cfg := config.DefaultConfig()
+			cfg.Dir = dir
+			cfg.Memory = "1G"
+			cfg.EnableBun = true
+			if err := setupTestFS(t).DeployStartScript(cfg); err != nil {
+				t.Fatalf("DeployStartScript() error: %v", err)
+			}
+			if tt.name != "no server.properties" {
+				if err := os.WriteFile(filepath.Join(dir, "server.properties"), []byte(tt.properties), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// A stand-in sidecar that records the password it was given.
+			passFile := filepath.Join(dir, "sidecar.pass")
+			writeScript(t, filepath.Join(dir, "bun-scripts", "mc-dad-admin"),
+				`printf '%s' "$RCON_PASSWORD" > `+shellQuote(passFile)+".tmp\n"+
+					"mv "+shellQuote(passFile)+".tmp "+shellQuote(passFile)+"\n"+
+					"exec sleep 300\n")
+
+			// A stand-in java that waits for the sidecar, then exits.
+			javaHome := filepath.Join(dir, "jdk")
+			writeScript(t, filepath.Join(javaHome, "bin", "java"),
+				"until [[ -e "+shellQuote(passFile)+" ]]; do sleep 0.05; done\n")
+
+			logPath := filepath.Join(dir, "start.log")
+			logFile, err := os.Create(logPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(t.Context(), bash, filepath.Join(dir, "start.sh"))
+			cmd.Env = append(withoutAdminVars(os.Environ()), "JAVA_HOME="+javaHome)
+			cmd.Stdout = logFile
+			cmd.Stderr = logFile
+			runErr := cmd.Run()
+			_ = logFile.Close()
+			out, _ := os.ReadFile(logPath)
+			if runErr != nil {
+				t.Fatalf("running start.sh: %v\n%s", runErr, out)
+			}
+
+			got, err := os.ReadFile(passFile)
+			if err != nil {
+				t.Fatalf("sidecar never started: %v\n%s", err, out)
+			}
+			if string(got) != tt.want {
+				t.Errorf("sidecar got RCON_PASSWORD %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func writeScript(t *testing.T, path, body string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
