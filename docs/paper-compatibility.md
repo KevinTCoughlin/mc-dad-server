@@ -1,12 +1,12 @@
 # Paper compatibility
 
-New installs use Paper **26.3** on **Java 25** (Eclipse Temurin), and they refuse a 26.3 build older than **273**. `latest` means the newest stable Paper release that is not newer than 26.3. Snapshots, previews, release candidates, and releases newer than 26.4 are refused by the CLI and by the Containerfile. Paper 26.4 is ALPHA and is installed only when it is named explicitly; see [Trying Paper 26.4 (alpha)](#trying-paper-264-alpha).
+New installs use Paper **26.3** on **Java 25** (Eclipse Temurin), and they refuse a 26.3 build older than **277**. `latest` means the newest stable Paper release that is not newer than 26.3. Snapshots, previews, release candidates, and releases newer than 26.4 are refused by the CLI and by the Containerfile. Paper 26.4 is ALPHA and is installed only when it is named explicitly; see [Trying Paper 26.4 (alpha)](#trying-paper-264-alpha).
 
 The installer reads `java --version`. Java missing or older than 25 produces a message that names Temurin 25, links to the Adoptium 25 builds, and points Java 21 / Minecraft 1.21 users at the previous release, [v0.2.0](https://github.com/KevinTCoughlin/mc-dad-server/releases/tag/v0.2.0). That release installs Temurin 21. The server image is `eclipse-temurin:25-jre-alpine`. There is no Java 21 image.
 
 There is no Gradle, Maven, or Kotlin source in this repo, so there is no build file whose toolchain can be set. The devcontainer Java feature installs Temurin 25 (`jdkDistro: tem`) for any plugin work. CI installs Temurin 25 and runs `go test -race ./...` with `REQUIRE_JAVA25=1`, which checks the real `java --version`.
 
-Checked against the PaperMC Fill v3 builds API (`https://fill.papermc.io/v3/projects/paper/versions/26.3/builds`). On 3 December 2026 `builds/latest` resolved to stable build **273** (`paper-26.3-273.jar`, SHA-256 `2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364`, published 1 December 2026). That build is the install floor, so new images and installs cannot regress below it. It includes the three fixes below. Builds 259–273 are later bugfixes and API additions on the same line. They do not change the fire-damage, splash-potion, or respawn behavior described below. The installer keeps taking the newest build on the 26.3 line.
+Checked against the PaperMC Fill v3 builds API (`https://fill.papermc.io/v3/projects/paper/versions/26.3/builds`). On 13 December 2026 `builds/latest` resolved to stable build **277** (`paper-26.3-277.jar`, SHA-256 `7b1ede07ecd07adea3b6fa1f6438a4e05c9ad7884306f9f91529e702be66c425`, published 12 December 2026). That build is the install floor, so new images and installs cannot regress below it. It includes the three fixes below. Builds 259–277 are later bugfixes and API additions on the same line. They do not change the fire-damage, splash-potion, or respawn behavior described below. The installer keeps taking the newest build on the 26.3 line.
 
 | Build | Commit | What Paper changed |
 |-------|--------|--------------------|
@@ -109,7 +109,7 @@ Automated tests cover version selection, the build floor, and the container pins
 
 ### Paper 26.3
 
-1. Install with the default version and confirm the server log is Paper 26.3 build 273 or newer.
+1. Install with the default version and confirm the server log is Paper 26.3 build 277 or newer.
 2. Confirm `--mc-version latest` still resolves to 26.3, and that `--mc-version 26.5` and `--mc-version 26.4-snapshot-5` fail before a JAR is written. `--mc-version 26.4` prints the alpha warning and installs build 62 or newer.
 3. Join with a Java 26.3 client, disconnect, and join again. Chat and movement work.
 4. On a parkour course, with `DisablePlayerDamage: true`, stand in fire. Damage is cancelled once. A course death, if the course is set to die in fire, is recorded once.

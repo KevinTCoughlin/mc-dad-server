@@ -108,7 +108,7 @@ RUN validate_sha256() { \
 # PAPER_OPT_IN_MIN_BUILD is the oldest Paper 26.4 build an explicit
 # MC_VERSION=26.4 accepts. Keep it in sync with server.MinOptInPaperBuild.
 ARG MC_VERSION
-ARG PAPER_MIN_BUILD=273
+ARG PAPER_MIN_BUILD=277
 ARG PAPER_OPT_IN_MIN_BUILD=62
 
 # Download Paper server JAR via PaperMC Fill v3 API with SHA-256 verification.
