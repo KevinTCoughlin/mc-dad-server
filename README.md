@@ -43,6 +43,17 @@ chmod +x mc-dad-server
 the console (`screen -r minecraft`, detach with Ctrl+A then D) shows
 `Done (...)! For help, type "help"`. Then connect to `localhost:25565`.
 
+Optional: before step 2, check that the binary was built by this
+repository's release workflow. This needs the [GitHub CLI](https://cli.github.com/)
+and works for releases after v0.5.6:
+
+```bash
+gh attestation verify mc-dad-server --repo KevinTCoughlin/mc-dad-server
+```
+
+See [SECURITY.md](SECURITY.md#verifying-a-download) for the container image
+and offline checks.
+
 The examples below call `mc-dad-server` without `./`. To do the same, move
 it onto your PATH: `sudo install -m 755 mc-dad-server /usr/local/bin/`.
 
