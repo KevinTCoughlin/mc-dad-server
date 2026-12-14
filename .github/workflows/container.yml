@@ -71,9 +71,14 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.REGISTRY }}/${{ steps.image.outputs.name }}
-          # type=ref,event=tag keeps the tag as pushed (v0.5.5): the scan and
+          # type=ref,event=tag keeps the tag as pushed (v0.5.6): the scan and
           # SBOM steps pull the image by github.ref_name, which on a tag push
-          # is that name. `latest` stays on main (is_default_branch).
+          # is that name. latest=false turns off the action's default of also
+          # tagging a semver release as latest, so `latest` comes only from
+          # the main-branch rule below and a tag on an older commit can't
+          # move it backwards.
+          flavor: |
+            latest=false
           tags: |
             type=ref,event=branch
             type=ref,event=pr
@@ -143,6 +148,10 @@ jobs:
           image: ${{ env.REGISTRY }}/${{ steps.image.outputs.name }}:${{ github.ref_name }}
           format: spdx-json
           output-file: sbom.spdx.json
+          # On a tag push the action also attaches the SBOM to the GitHub
+          # release, which needs contents: write. This job is read-only; the
+          # next step keeps the SBOM as a workflow artifact instead.
+          upload-release-assets: false
 
       - name: Upload SBOM
         if: github.event_name != 'pull_request'
