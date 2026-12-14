@@ -4,6 +4,9 @@ on:
   push:
     tags:
       - "v*"
+  # A dry run: builds a GoReleaser snapshot and attests it, but publishes
+  # no release. Use it to check the provenance steps before a tag.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,20 +16,69 @@ jobs:
     name: Release
     permissions:
       contents: write # create the GitHub release and upload its assets
+      id-token: write # Sigstore signing certificate for the provenance attestation
+      attestations: write # store the provenance attestation
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          # A release builds from nothing cached, so a poisoned cache can't
+          # end up in an attested binary.
+          cache: false
 
       - name: GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: "~> v2"
-          args: release --clean
+          args: ${{ github.event_name == 'push' && 'release --clean' || 'release --snapshot --clean' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # SLSA build provenance for every binary. checksums.txt lists each one
+      # under its release asset name (mc-dad-server-linux-amd64, ...), so one
+      # attestation covers them all. Verify a download with
+      # `gh attestation verify <file> --repo KevinTCoughlin/mc-dad-server`.
+      - name: Attest build provenance
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/checksums.txt
+
+      - name: Verify the attestation
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          jq -r '[.[] | select(.type == "Binary") | .path] | unique[]' dist/artifacts.json |
+            while read -r bin; do
+              gh attestation verify "${bin}" --repo "${GITHUB_REPOSITORY}" \
+                --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release.yml" \
+                --source-ref "${GITHUB_REF}" > /dev/null
+              echo "verified ${bin}"
+            done
+
+      # The same bundle as a release asset, for verifying offline:
+      # `gh attestation verify <file> --repo ... --bundle provenance.sigstore.json`.
+      - name: Attach the provenance bundle
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cp "${BUNDLE}" dist/provenance.sigstore.json
+          gh release upload "${TAG}" dist/provenance.sigstore.json \
+            --repo "${GITHUB_REPOSITORY}" --clobber
+
+      - name: Keep the dry-run bundle
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: provenance
+          path: ${{ steps.attest.outputs.bundle-path }}
+          retention-days: 7

@@ -78,7 +78,7 @@ embedded/bun/               Bun runtime framework (TypeScript) and templates
 
 GitHub Actions workflows:
 - **ci.yml**: checks (lint + tidy + vet), test (ubuntu; macOS/Windows on push only), build (goreleaser snapshot), hadolint (Containerfile), shellcheck (entrypoint.sh)
-- **container.yml**: build container image, Trivy security scan, push to ghcr.io, SBOM generation
+- **container.yml**: build container image, Trivy security scan, push to ghcr.io, image provenance attestation, SBOM generation
 - **dependency-check.yml**: weekly go.sum tidy check, outdated deps, Go toolchain version
-- **release.yml**: goreleaser on tags
-- **nightly.yml**: nightly pre-release builds
+- **release.yml**: goreleaser on tags, build provenance attestation (`workflow_dispatch` is a snapshot dry run that attests but publishes nothing)
+- **nightly.yml**: nightly pre-release builds, with provenance attestation
