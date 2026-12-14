@@ -39,11 +39,11 @@ No listener was added or edited. Forking Parkour to reimplement behavior it alre
 
 ## Bundled plugins
 
-Container image pins, and what each one is. The CLI still resolves Geyser, Floodgate, Parkour, Multiverse-Core, and WorldEdit from each project's latest release. Those latest releases matched the pins below when last checked: Geyser on 11 December 2026, and Floodgate, Parkour, Multiverse-Core, and WorldEdit on 3 December 2026. When Geyser's latest build starts emulating Java 26.4, pin the CLI resolver too; a 26.4 Geyser client will not join a 26.3 server without ViaVersion, and ViaVersion is not installed.
+Container image pins, and what each one is. The CLI still resolves Geyser, Floodgate, Parkour, Multiverse-Core, and WorldEdit from each project's latest release. Those latest releases matched the pins below when last checked: Geyser and Floodgate on 14 December 2026, and Parkour, Multiverse-Core, and WorldEdit on 3 December 2026. When Geyser's latest build starts emulating Java 26.4, pin the CLI resolver too; a 26.4 Geyser client will not join a 26.3 server without ViaVersion, and ViaVersion is not installed.
 
 | Plugin | Container pin | Role | 26.3 | 26.4 |
 |--------|---------------|------|------|------|
-| Geyser-Spigot | 2.12.2 build 1333 | Bedrock-to-Java proxy. This is the component that speaks Minecraft Java login encryption and compression. Spigot SHA-256 `619df9192645e3a79f4f5444495f3feb8800224085c101e1f423e7ee7ce30dc7`, verified from the Geyser 2.12.2 build 1333 API on 11 December 2026. | GeyserMC documents Java 26.3. 2.11.3 fails to enable on Paper 26.3 (`CraftItemStack` reflection). | Do not move the server until a Geyser build documents snapshot 5's acknowledgement packets (`login_finished` / `login_acknowledged` and `apply_options` / `options_applied`). |
+| Geyser-Spigot | 2.12.2 build 1335 | Bedrock-to-Java proxy. This is the component that speaks Minecraft Java login encryption and compression. Spigot SHA-256 `c95d54621d262417590c3339d4676f0518486df7233f71cbb691e0042962a154`, verified from the Geyser 2.12.2 build 1335 API on 14 December 2026. | GeyserMC documents Java 26.3. 2.11.3 fails to enable on Paper 26.3 (`CraftItemStack` reflection). | Do not move the server until a Geyser build documents snapshot 5's acknowledgement packets (`login_finished` / `login_acknowledged` and `apply_options` / `options_applied`). |
 | Floodgate | 2.2.5 build 141 | Auth companion for Geyser. Not a Java packet rewriter. | Same pin is the current Floodgate release and is the one Geyser 26.3 setups use. | Update it in the same change as Geyser. |
 | WorldEdit | 7.4.6 | Bukkit/Paper world editor. Not a proxy. | 7.4.6 supports Paper 1.21.4–26.3. 7.4.5 stops at 26.2 and fails plugin startup on 26.3. | 7.4.6 does not claim 26.4. |
 | Multiverse-Core | 5.8.2 | World management. Not a packet library. | 5.8.2 declares Paper through 26.3. 5.8.1 stops at 26.2. | No 26.4 release. |
@@ -96,8 +96,8 @@ The image's AppCDS training run boots Paper at build time, so a 26.4 image alrea
 
 ### Upstream status (12 December 2026)
 
-- Geyser: no 26.4 build. The latest is still 2.12.2 build 1333. Work is on Geyser's `feature/26.4` branch and community PR [GeyserMC/Geyser#6982](https://github.com/GeyserMC/Geyser/pull/6982), which is open.
-- Floodgate: no 26.4 build. The latest is still 2.2.5 build 141. [GeyserMC/Floodgate#694](https://github.com/GeyserMC/Floodgate/pull/694) "Update to 26.4" is open.
+- Geyser: no 26.4 build. The latest is 2.12.2 build 1335 (checked 14 December 2026). That build fixes gamerule category ids for the JVM default locale and does not add the 26.4 acknowledgement packets. Work is on Geyser's `feature/26.4` branch and community PR [GeyserMC/Geyser#6982](https://github.com/GeyserMC/Geyser/pull/6982), which is open.
+- Floodgate: no 26.4 build. The latest is still 2.2.5 build 141 (rechecked 14 December 2026). [GeyserMC/Floodgate#694](https://github.com/GeyserMC/Floodgate/pull/694) "Update to 26.4" is open.
 - WorldEdit 7.4.6 and Multiverse-Core 5.8.2: Hangar lists both up to 26.3.
 - ViaVersion 5.13.0 and ViaBackwards 5.13.0 (11 December 2026) add 26.4 client and server support. Neither is installed.
 
