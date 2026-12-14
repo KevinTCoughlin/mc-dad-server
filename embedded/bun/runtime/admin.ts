@@ -21,9 +21,40 @@ const WHITELIST_MODES = new Set(["on", "off", "list", "reload", "add", "remove"]
 const MAX_BODY_BYTES = 64 * 1024;
 const ALLOWED_START_COMMANDS = new Set(["./start.sh", "start.sh", "mc-dad-server", "mc-dad-server.exe"]);
 
+const DEFAULT_ADMIN_HOST = "127.0.0.1";
+const DEFAULT_ADMIN_PORT = 8080;
+
+/**
+ * The dashboard's bind address. An empty MC_ADMIN_HOST (a `MC_ADMIN_HOST=`
+ * line in bun-scripts/.env, or an empty variable in the service environment)
+ * means the default: Bun.serve binds an empty hostname to every interface,
+ * and the dashboard has no login, so anyone on the network could stop the
+ * server or edit the whitelist.
+ */
+function adminHost(): string {
+  const raw = (process.env.MC_ADMIN_HOST ?? "").trim();
+  return raw === "" ? DEFAULT_ADMIN_HOST : raw;
+}
+
+/**
+ * The dashboard's port. Anything but a whole number from 1 to 65535 (an
+ * empty `MC_ADMIN_PORT=` line, a typo) means the default: Bun.serve refuses
+ * NaN and the sidecar would run without its dashboard.
+ */
+function adminPort(): number {
+  const raw = process.env.MC_ADMIN_PORT;
+  if (raw === undefined || raw.trim() === "") return DEFAULT_ADMIN_PORT;
+  const value = /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : NaN;
+  if (!(value >= 1 && value <= 65535)) {
+    console.warn(`[mc-admin] MC_ADMIN_PORT="${raw}" is not a port from 1 to 65535, using ${DEFAULT_ADMIN_PORT}`);
+    return DEFAULT_ADMIN_PORT;
+  }
+  return value;
+}
+
 export class AdminControlPlane {
-  private readonly host = process.env.MC_ADMIN_HOST ?? "127.0.0.1";
-  private readonly port = parseInt(process.env.MC_ADMIN_PORT ?? "8080", 10);
+  private readonly host = adminHost();
+  private readonly port = adminPort();
   private readonly logBuffer: string[] = [];
   private readonly maxLogLines = 400;
   private readonly clients = new Set<SseClient>();
