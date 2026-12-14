@@ -24,7 +24,9 @@ export class WebhookServer {
     // Env vars override script-provided values (admin authority)
     const envPort = process.env.WEBHOOK_PORT;
     const resolvedPort = envPort ? parseInt(envPort, 10) : (port ?? 9090);
-    const hostname = process.env.WEBHOOK_HOST ?? "127.0.0.1";
+    // An empty WEBHOOK_HOST (a `WEBHOOK_HOST=` line in .env) is the default.
+    // Bun.serve binds an empty hostname to every interface.
+    const hostname = process.env.WEBHOOK_HOST?.trim() || "127.0.0.1";
 
     if (resolvedPort < 1024 || resolvedPort > 65535) {
       console.error(`[mc-scripts] Invalid webhook port ${resolvedPort} (must be 1024-65535)`);

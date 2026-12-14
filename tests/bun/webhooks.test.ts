@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { McServer } from "../../embedded/bun/runtime/server";
+import { WebhookServer } from "../../embedded/bun/runtime/webhooks";
 import { fakeRcon, freePort, type FakeRcon } from "./helpers";
 
 let rcon: FakeRcon;
@@ -74,4 +75,24 @@ test("a body larger than 1 MiB is refused before a handler reads it", async () =
   const res = await say(new Uint8Array(2 * 1024 * 1024).fill(0x20));
 
   expect(res.status).toBe(413);
+});
+
+test("an empty WEBHOOK_HOST binds 127.0.0.1, not every interface", () => {
+  // A `WEBHOOK_HOST=` line in .env. Bun.serve binds an empty hostname to
+  // every interface.
+  process.env.WEBHOOK_HOST = "";
+  process.env.WEBHOOK_PORT = String(freePort());
+  const lines: string[] = [];
+  const { log, warn } = console;
+  console.log = (...args: unknown[]) => lines.push(args.join(" "));
+  console.warn = (...args: unknown[]) => lines.push(args.join(" "));
+  const server = new WebhookServer();
+  try {
+    server.start();
+  } finally {
+    console.log = log;
+    console.warn = warn;
+    server.stop();
+  }
+  expect(lines).toEqual([`[mc-scripts] Webhook server listening on 127.0.0.1:${process.env.WEBHOOK_PORT}`]);
 });
