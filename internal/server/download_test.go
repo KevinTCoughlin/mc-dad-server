@@ -529,7 +529,7 @@ func TestContainerPinsMatchDefaultPaper(t *testing.T) {
 		fmt.Sprintf("SUPPORTED=%q", DefaultPaperVersion),
 		fmt.Sprintf("OPT_IN=%q", OptInPaperVersion),
 		"ARG GEYSER_VERSION=2.12.2",
-		"ARG GEYSER_BUILD=1333",
+		"ARG GEYSER_BUILD=1335",
 		"ARG MULTIVERSE_VERSION=5.8.2",
 		"ARG WORLDEDIT_VERSION=7.4.6",
 		"FROM eclipse-temurin:25-jre-alpine@",

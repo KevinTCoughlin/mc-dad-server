@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Geyser 2.12.2 build 1335. Floodgate stays at 2.2.5 build 141.
+
 ## v0.5.5
 
 - Paper 26.3 installs require build 277 or newer (was 273).
