@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
-	"math/big"
 	"os"
 	"strings"
 
@@ -311,16 +310,9 @@ func setupService(ctx context.Context, plat *platform.Platform, runner platform.
 	return svc.Enable()
 }
 
+// generateRCONPassword returns a random RCON password: 26 base32 characters
+// (A-Z, 2-7), 128 bits from crypto/rand. rand.Text cannot fail, so there is no
+// fallback that could quietly produce a weak password.
 func generateRCONPassword() string {
-	const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-	b := make([]byte, 24)
-	for i := range b {
-		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(chars))))
-		if err != nil {
-			b[i] = 'x'
-			continue
-		}
-		b[i] = chars[n.Int64()]
-	}
-	return string(b)
+	return rand.Text()
 }
