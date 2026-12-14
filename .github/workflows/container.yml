@@ -3,6 +3,10 @@ name: Container Image
 on:
   push:
     branches: [main]
+    # A release tag builds the image too, so each release has a versioned
+    # image (0.5.5, 0.5, v0.5.5). GitHub does not evaluate `paths` for tag
+    # pushes, so every v* tag builds, whatever it changed.
+    tags: ['v*']
     paths:
       - 'Containerfile'
       - 'entrypoint.sh'
@@ -67,9 +71,13 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.REGISTRY }}/${{ steps.image.outputs.name }}
+          # type=ref,event=tag keeps the tag as pushed (v0.5.5): the scan and
+          # SBOM steps pull the image by github.ref_name, which on a tag push
+          # is that name. `latest` stays on main (is_default_branch).
           tags: |
             type=ref,event=branch
             type=ref,event=pr
+            type=ref,event=tag
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=sha

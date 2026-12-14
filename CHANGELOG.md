@@ -1,5 +1,33 @@
 # Changelog
 
+## v0.5.5
+
+- Paper 26.3 installs require build 277 or newer (was 273).
+- `install` and `setup-container` generate the RCON password with Go's `crypto/rand.Text`: 26 base32 characters (A–Z, 2–7). Existing servers keep their password.
+
+## v0.5.4
+
+- Paper 26.4 can be installed as an opt-in alpha with `--mc-version 26.4`. Every default stays on Paper 26.3. See [Trying Paper 26.4 (alpha)](docs/paper-compatibility.md#trying-paper-264-alpha).
+- The binary embeds the same `embedded/` tree the tests read. The shipped copy had fallen behind: generated `compose.yml` files missed the MOTD quoting fix from v0.5.3, and `install --experimental-bun` failed.
+- Bun scripting sidecar (experimental): it survives startup and stops with the server, `.env` can set the dashboard host, port and start command, and a taken port no longer stops the sidecar. The RCON client reports a wrong password, sends commands one at a time, reconnects when the connection drops, and backs off when each new connection is closed.
+
+## v0.5.3
+
+- Map votes are counted on Paper. Paper logs chat on its async chat thread, which the vote parser did not match, so no vote was counted. Unsigned chat and Floodgate's `.` Bedrock prefix are accepted too.
+- MOTDs and sizes that would break the generated configs are rejected.
+- Geyser 2.12.2 build 1333.
+
+## v0.5.2
+
+- Map votes read every chat line written during the vote, and the console no longer drops lines that arrive together.
+- `backup` in container mode backs up the worlds volume. It used to find no worlds and exit 0 without writing a backup. A backup with nothing to back up now fails, and screen mode includes a custom `level-name` and Multiverse worlds.
+- Go toolchain 1.27.5 (security fixes).
+
+## v0.5.1
+
+- Paper 26.3 build 273 and Geyser build 1317.
+- Release builds pin GoReleaser v2, and workflow jobs get only the token permissions they need.
+
 ## v0.5.0
 
 - `install --memory` defaults to `auto`. Headroom is 25% of RAM, clamped to 1–4 GiB, and the heap is clamped to 512 MiB–12 GiB. An explicit `--memory 4G` still wins.
