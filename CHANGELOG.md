@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Bun sidecar dashboard: it answers only to an IP address, `localhost`, its bind address and the names in the new `MC_ADMIN_ALLOWED_HOSTS`, so a web page that points its own domain at 127.0.0.1 (DNS rebinding) can no longer stop the server or read the log. It also refuses to be shown in another site's frame, where a page could have the operator click Stop.
 - Geyser 2.12.2 build 1336. Floodgate stays at 2.2.5 build 141.
 - Release binaries, the nightly build and the container image carry signed build provenance (GitHub artifact attestations). Check a download with `gh attestation verify <file> --repo KevinTCoughlin/mc-dad-server`; see [Verifying a download](SECURITY.md#verifying-a-download). Releases and the nightly build attach the bundle as `provenance.sigstore.json`.
 - Geyser 2.12.2 build 1335. Floodgate stays at 2.2.5 build 141.

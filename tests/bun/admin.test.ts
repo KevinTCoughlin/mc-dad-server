@@ -142,6 +142,57 @@ describe("requests from other origins", () => {
   });
 });
 
+describe("requests for another host name", () => {
+  // DNS rebinding: a page on rebind.example points that name at 127.0.0.1.
+  // Its requests are same-origin to the browser, and carry its name in Host.
+  const rebound = () => {
+    const host = `rebind.example:${new URL(base).port}`;
+    return { Host: host, Origin: `http://${host}`, "Sec-Fetch-Site": "same-origin" };
+  };
+
+  test("are refused on every route", async () => {
+    expect((await action({ action: "stop" }, rebound())).status).toBe(403);
+    for (const path of ["/", "/dashboard", "/api/status", "/api/logs/stream", "/healthz"]) {
+      const res = await fetch(`${base}${path}`, { headers: rebound() });
+      expect({ path, status: res.status }).toEqual({ path, status: 403 });
+      await res.body?.cancel();
+    }
+    for (const host of ["evil.example@127.0.0.1", "127.0.0.1.evil.example", "localhost.evil.example"]) {
+      expect((await action({ action: "stop" }, { Host: host })).status).toBe(403);
+    }
+    expect(rcon.commands).toEqual([]);
+  });
+
+  test("an IP address, localhost and the names in MC_ADMIN_ALLOWED_HOSTS pass", async () => {
+    const port = new URL(base).port;
+    for (const host of [`127.0.0.1:${port}`, `localhost:${port}`, `LocalHost.:${port}`, `[::1]:${port}`, `192.168.1.20:${port}`]) {
+      expect({ host, status: (await action({ action: "say", message: host }, { Host: host })).status }).toEqual({ host, status: 200 });
+    }
+
+    process.env.MC_ADMIN_ALLOWED_HOSTS = " mc.home.example , kecodora ";
+    process.env.MC_ADMIN_PORT = String(freePort());
+    const other = new AdminControlPlane(mc, new StatsStore(":memory:"));
+    other.start();
+    try {
+      const url = `http://127.0.0.1:${process.env.MC_ADMIN_PORT}/api/status`;
+      for (const host of ["mc.home.example", "Kecodora:8080"]) {
+        expect({ host, status: (await fetch(url, { headers: { Host: host } })).status }).toEqual({ host, status: 200 });
+      }
+      expect((await fetch(url, { headers: { Host: "rebind.example" } })).status).toBe(403);
+    } finally {
+      other.stop();
+      delete process.env.MC_ADMIN_ALLOWED_HOSTS;
+    }
+  });
+});
+
+test("the dashboard cannot be shown in another site's frame", async () => {
+  // A frame would let a page have the operator click Stop through it.
+  const res = await fetch(`${base}/`);
+  expect(res.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
+  expect(res.headers.get("x-frame-options")).toBe("DENY");
+});
+
 test("a body far larger than any action is refused", async () => {
   const res = await fetch(`${base}/api/rcon`, { method: "POST", body: new Uint8Array(1024 * 1024).fill(0x20) });
   expect(res.status).toBe(413);

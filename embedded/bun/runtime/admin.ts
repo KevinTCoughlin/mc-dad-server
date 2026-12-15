@@ -52,9 +52,21 @@ function adminPort(): number {
   return value;
 }
 
+/**
+ * The host names the dashboard answers to, besides IP addresses and
+ * localhost: the bind address when it is a name, and the names in
+ * MC_ADMIN_ALLOWED_HOSTS (a reverse proxy that passes its own Host on, a
+ * name on the LAN or tailnet).
+ */
+function allowedHostNames(host: string): Set<string> {
+  const names = (process.env.MC_ADMIN_ALLOWED_HOSTS ?? "").split(",").concat(host);
+  return new Set(names.map((name) => name.trim().toLowerCase().replace(/\.$/, "")).filter((name) => name !== ""));
+}
+
 export class AdminControlPlane {
   private readonly host = adminHost();
   private readonly port = adminPort();
+  private readonly allowedHosts = allowedHostNames(this.host);
   private readonly logBuffer: string[] = [];
   private readonly maxLogLines = 400;
   private readonly clients = new Set<SseClient>();
@@ -144,11 +156,21 @@ export class AdminControlPlane {
   }
 
   private async handleRequest(req: Request): Promise<Response> {
+    if (!this.isAllowedHost(req)) {
+      return this.jsonResponse({ ok: false, error: "host not allowed (see MC_ADMIN_ALLOWED_HOSTS)" }, 403);
+    }
+
     const url = new URL(req.url);
 
     if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/dashboard")) {
       return new Response(this.dashboardHtml(), {
-        headers: { "Content-Type": "text/html; charset=utf-8" },
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          // A page on another site could show the dashboard in a frame
+          // and have the operator click Stop through it.
+          "Content-Security-Policy": "frame-ancestors 'none'",
+          "X-Frame-Options": "DENY",
+        },
       });
     }
 
@@ -172,6 +194,38 @@ export class AdminControlPlane {
     }
 
     return new Response("Not found", { status: 404 });
+  }
+
+  /**
+   * False when the Host header names a host the dashboard is not known by.
+   * A page on another site can point its own domain name at 127.0.0.1 (DNS
+   * rebinding). Its requests are then same-origin, pass isCrossOrigin(),
+   * and can read the responses, but carry that domain in Host. An IP
+   * address or localhost cannot be pointed anywhere by another site.
+   */
+  private isAllowedHost(req: Request): boolean {
+    const header = req.headers.get("host");
+    if (header === null) {
+      return true;
+    }
+    // Only a host and a port: "evil.example@127.0.0.1" would parse as the
+    // address after the "@".
+    if (!/^[A-Za-z0-9.:[\]-]+$/.test(header)) {
+      return false;
+    }
+    let hostname: string;
+    try {
+      hostname = new URL(`http://${header}`).hostname.toLowerCase().replace(/\.$/, "");
+    } catch {
+      return false;
+    }
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(hostname) || hostname.startsWith("[")) {
+      return true;
+    }
+    if (hostname === "localhost" || hostname.endsWith(".localhost")) {
+      return true;
+    }
+    return this.allowedHosts.has(hostname);
   }
 
   /**
