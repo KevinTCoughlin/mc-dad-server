@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/KevinTCoughlin/mc-dad-server/internal/ui"
 )
@@ -343,4 +344,133 @@ func TestRotateParkourIgnoresAnOutOfRangeState(t *testing.T) {
 			t.Errorf("state %s: next index %s, want 1", state, got)
 		}
 	}
+}
+
+// archiveNames lists the entries of the one backup in dir/backups, each with
+// its link target, if any.
+func archiveNames(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	archives, _ := filepath.Glob(filepath.Join(dir, "backups", "world_*.tar.gz"))
+	if len(archives) != 1 {
+		t.Fatalf("expected one archive, got %v", archives)
+	}
+	f, err := os.Open(archives[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]string{}
+	tr := tar.NewReader(gz)
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			return names
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		names[filepath.ToSlash(h.Name)] = h.Linkname
+	}
+}
+
+// A world kept on another disk, linked into the server directory, is backed
+// up: its files, under the world's name. A link inside a world is kept as a
+// link. Before, the archive took the link's header and then the folder or
+// file it points to as its data, so the backup failed.
+func TestBackupFollowsALinkedWorldAndKeepsLinksInIt(t *testing.T) {
+	dir := t.TempDir()
+	elsewhere := filepath.Join(t.TempDir(), "world")
+	if err := os.MkdirAll(filepath.Join(elsewhere, "region"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(elsewhere, "level.dat"), []byte("lvl"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(elsewhere, "level.dat"), filepath.Join(elsewhere, "level.dat_link")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := os.Symlink(elsewhere, filepath.Join(dir, "world")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Backup(context.Background(), dir, 3, &recordingManager{}, ui.New(false)); err != nil {
+		t.Fatalf("backing up a linked world: %v", err)
+	}
+	names := archiveNames(t, dir)
+	for _, want := range []string{"world", "world/level.dat", "world/region"} {
+		if _, ok := names[want]; !ok {
+			t.Errorf("archive lacks %s: %v", want, names)
+		}
+	}
+	if got := names["world/level.dat_link"]; got != filepath.Join(elsewhere, "level.dat") {
+		t.Errorf("link in the world archived with target %q, want %q", got, filepath.Join(elsewhere, "level.dat"))
+	}
+}
+
+// A named pipe in a world fails the backup at once. Opening one waits for a
+// writer that never comes, so the backup hung with auto-save off.
+func TestBackupDoesNotHangOnANamedPipe(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "world"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := mkfifo(filepath.Join(dir, "world", "pipe")); err != nil {
+		t.Skipf("named pipes unavailable: %v", err)
+	}
+	mgr := &recordingManager{}
+	done := make(chan error, 1)
+	go func() { done <- Backup(context.Background(), dir, 3, mgr, ui.New(false)) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("expected the backup to fail on a named pipe")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("backup hung on a named pipe, with auto-save off")
+	}
+	if !mgr.sent("save-on") {
+		t.Fatalf("failed backup left auto-save disabled; sent %v", mgr.commands)
+	}
+}
+
+// rotateBackups with a count below 1 removes nothing. Before, 0 removed every
+// backup, the new one included, and a negative count panicked.
+func TestRotateBackupsKeepsAllForACountBelowOne(t *testing.T) {
+	for _, keep := range []int{0, -1} {
+		dir := t.TempDir()
+		for _, name := range []string{"world_20250101_000000.tar.gz", "world_20250102_000000.tar.gz"} {
+			if err := os.WriteFile(filepath.Join(dir, name), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rotateBackups(dir, keep, ui.New(false))
+		if entries, _ := os.ReadDir(dir); len(entries) != 2 {
+			t.Errorf("keep %d: %d backups left, want 2", keep, len(entries))
+		}
+	}
+}
+
+// Whatever server.properties holds, the main world's name is one folder
+// inside the server directory.
+func FuzzLevelName(f *testing.F) {
+	for _, s := range []string{"level-name=world\n", "level-name=/\n", "level-name=../x\n", "level-name=a\\\\b\r\n", "level-name= \nlevel-name=..\n", "level-name=\x00\n"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, props string) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "server.properties"), []byte(props), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		name := levelName(dir)
+		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) || filepath.Base(name) != name {
+			t.Fatalf("levelName = %q", name)
+		}
+		if rel, err := filepath.Rel(dir, filepath.Join(dir, name)); err != nil || rel != name {
+			t.Fatalf("levelName %q leaves the server directory (%q, %v)", name, rel, err)
+		}
+	})
 }

@@ -182,28 +182,49 @@ func writeGzip(dest string, fill func(io.Writer) error) (err error) {
 
 func writeTarEntries(tw *tar.Writer, baseDir string, dirs []string) error {
 	for _, dir := range dirs {
-		dirPath := filepath.Join(baseDir, dir)
-		err := filepath.Walk(dirPath, func(path string, info os.FileInfo, err error) error {
+		// A world may be a link to a folder elsewhere (another disk), which
+		// findWorldDirs follows. Walk does not follow its root, so it would
+		// archive only the link: walk the folder it names instead, and name
+		// the entries after the world.
+		dirPath, err := filepath.EvalSymlinks(filepath.Join(baseDir, dir))
+		if err != nil {
+			return err
+		}
+		err = filepath.Walk(dirPath, func(path string, info os.FileInfo, err error) error {
 			if err != nil {
 				return err
 			}
 
-			relPath, err := filepath.Rel(baseDir, path)
+			relPath, err := filepath.Rel(dirPath, path)
 			if err != nil {
 				return err
 			}
 
-			header, err := tar.FileInfoHeader(info, "")
+			// A link inside a world is archived as a link. Anything else
+			// that is not a file or a folder (a named pipe, a socket) is
+			// refused before it is opened: opening a named pipe waits for a
+			// writer, and the backup would hang with auto-save off.
+			link := ""
+			switch mode := info.Mode(); {
+			case mode&os.ModeSymlink != 0:
+				if link, err = os.Readlink(path); err != nil {
+					return err
+				}
+			case !mode.IsRegular() && !mode.IsDir():
+				return fmt.Errorf("%s is not a regular file or folder (%v)", path, mode.Type())
+			}
+
+			header, err := tar.FileInfoHeader(info, link)
 			if err != nil {
 				return err
 			}
-			header.Name = relPath
+			header.Name = filepath.Join(dir, relPath)
 
 			if err := tw.WriteHeader(header); err != nil {
 				return err
 			}
 
-			if info.IsDir() {
+			if !info.Mode().IsRegular() {
 				return nil
 			}
 
@@ -240,7 +261,9 @@ func rotateBackups(backupDir string, maxBackups int, output *ui.UI) {
 		}
 	}
 
-	if len(backups) <= maxBackups {
+	// Fewer than one to keep would remove the backup just made (and below
+	// zero, slice past the list): keep them all.
+	if maxBackups < 1 || len(backups) <= maxBackups {
 		return
 	}
 
