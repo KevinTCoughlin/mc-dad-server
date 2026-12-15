@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `backup` backs up a world that is a link to a folder elsewhere, such as another disk. It archived only the link and then failed. A link inside a world is kept as a link, and a named pipe in a world fails the backup at once, where it hung with auto-save off.
+- The Go RCON client refuses a command with a NUL or a line break, or longer than the 1446 bytes the server reads, before sending it, as the Bun sidecar does. A longer one made the server drop the connection, and the CLI reconnected and sent it again. A command whose context is cancelled now returns, with or without a deadline, and is not sent again.
+- The console shows a log line over 1 MiB in pieces, and the map vote drops a line over 64 KiB, where both held the whole line in memory however long.
+- Bun sidecar: a `WEBHOOK_PORT` or `RCON_PORT` that is not a port from 1 to 65535 (a typo) means the default, with a warning, as `MC_ADMIN_PORT` does. `WEBHOOK_PORT=abc` stopped the webhook server from starting, and `8080x` was read as 8080.
+
 - RCON replies over 4096 characters come back whole. Paper sends a long reply (a long `whitelist list`, `minecraft:help`) in several packets. The Bun sidecar returned only the first packet. The Go CLI did the same, and its next command then found the rest of that reply, reconnected and sent that command a second time (in the console, `cmd say hi` after a long reply said hi twice). Both clients now send a marker after the first packet and join every packet up to the marker's answer. The Go client also accepts Paper's packets of 4096 non-ASCII characters (up to 12 KiB), which it refused. Request ids wrap back to 1 after 2^31 - 1 instead of overflowing. Fuzz targets for the Go client's framing run their seeds with `go test`.
 - Bun sidecar dashboard: it answers only to an IP address, `localhost`, its bind address and the names in the new `MC_ADMIN_ALLOWED_HOSTS`, so a web page that points its own domain at 127.0.0.1 (DNS rebinding) can no longer stop the server or read the log. It also refuses to be shown in another site's frame, where a page could have the operator click Stop.
 - Geyser 2.12.2 build 1336. Floodgate stays at 2.2.5 build 141.

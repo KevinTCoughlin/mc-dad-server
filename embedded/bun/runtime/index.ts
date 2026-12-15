@@ -6,11 +6,12 @@ import { McServer } from "./server";
 import { IntegrityChecker } from "./integrity";
 import { StatsStore } from "./stats";
 import { AdminControlPlane } from "./admin";
+import { envPort } from "./webhooks";
 import { readdir } from "node:fs/promises";
 import { dirname, join, resolve, relative } from "node:path";
 
 const RCON_PASSWORD = process.env.RCON_PASSWORD ?? "";
-const RCON_PORT = parseInt(process.env.RCON_PORT ?? "25575", 10);
+const RCON_PORT = envPort("RCON_PORT") ?? 25575;
 const RCON_HOST = process.env.RCON_HOST ?? "127.0.0.1";
 
 // bun-scripts/, the directory that holds runtime/, scripts/ and the stats

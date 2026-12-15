@@ -7,6 +7,24 @@ import type { WebhookRoute } from "./types";
 // to any route could take it down.
 const MAX_BODY_BYTES = 1024 * 1024;
 
+/**
+ * A port from the environment: a whole number from 1 to 65535, or undefined
+ * when the variable is unset or empty. Anything else (a typo) is undefined
+ * too, with a warning, so the caller's default applies, as for
+ * MC_ADMIN_PORT. parseInt read "abc" as NaN, which no range check caught,
+ * and "8080x" as 8080.
+ */
+export function envPort(name: string): number | undefined {
+  const raw = process.env[name]?.trim();
+  if (raw === undefined || raw === "") return undefined;
+  const value = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (!(value >= 1 && value <= 65535)) {
+    console.warn(`[mc-scripts] ${name}="${raw}" is not a port from 1 to 65535, using the default`);
+    return undefined;
+  }
+  return value;
+}
+
 export class WebhookServer {
   private routes: WebhookRoute[] = [];
   private server: ReturnType<typeof Bun.serve> | null = null;
@@ -22,8 +40,7 @@ export class WebhookServer {
     }
 
     // Env vars override script-provided values (admin authority)
-    const envPort = process.env.WEBHOOK_PORT;
-    const resolvedPort = envPort ? parseInt(envPort, 10) : (port ?? 9090);
+    const resolvedPort = envPort("WEBHOOK_PORT") ?? port ?? 9090;
     // An empty WEBHOOK_HOST (a `WEBHOOK_HOST=` line in .env) is the default.
     // Bun.serve binds an empty hostname to every interface.
     const hostname = process.env.WEBHOOK_HOST?.trim() || "127.0.0.1";
