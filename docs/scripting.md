@@ -205,6 +205,7 @@ All settings are configurable via environment variables in `bun-scripts/.env`:
 | `MC_ADMIN_HOST` | `127.0.0.1` | Admin dashboard bind address |
 | `MC_ADMIN_PORT` | `8080` | Admin dashboard port |
 | `MC_ADMIN_START_CMD` | _(unset)_ | Optional command used by dashboard "Start" action |
+| `MC_ADMIN_ALLOWED_HOSTS` | _(unset)_ | Comma-separated host names the dashboard answers to, besides IP addresses, `localhost` and `MC_ADMIN_HOST` (a reverse proxy that passes its own `Host` on, a LAN or tailnet name) |
 | `WEBHOOK_HOST` | `127.0.0.1` | Webhook bind address |
 | `WEBHOOK_PORT` | `9090` | Webhook port (overrides script-provided value) |
 
