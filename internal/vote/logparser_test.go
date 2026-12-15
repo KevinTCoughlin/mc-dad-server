@@ -4,6 +4,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 )
@@ -91,4 +93,66 @@ func TestParseChatMessageFormats(t *testing.T) {
 	if _, _, ok := ParseChatMessage("[12:00:00] [Server thread/WARN]: <Steve> 1"); ok {
 		t.Error("a WARN line parsed as chat")
 	}
+}
+
+// A line longer than maxTailLine is dropped, and the votes after it still
+// count. Before, the tail held the whole line, however long.
+func TestTailLogDropsAnOverlongLine(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "latest.log")
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	lines, err := TailLog(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(400 * time.Millisecond)
+
+	appendTo(t, path, "[12:00:00] [Server thread/INFO]: <Steve> "+strings.Repeat("1", 4*maxTailLine)+"\n")
+	appendTo(t, path, "[12:00:01] [Server thread/INFO]: <Alex> 2\n")
+	if got := next(t, lines); got != "[12:00:01] [Server thread/INFO]: <Alex> 2" {
+		t.Fatalf("line after the long one = %.80q (%d bytes)", got, len(got))
+	}
+
+	// One still being written past the limit is dropped too, once its
+	// newline comes.
+	appendTo(t, path, "[12:00:02] [Server thread/INFO]: <Steve> "+strings.Repeat("1", 2*maxTailLine))
+	time.Sleep(400 * time.Millisecond)
+	appendTo(t, path, strings.Repeat("1", maxTailLine)+"\n[12:00:03] [Server thread/INFO]: <Alex> 3\n")
+	if got := next(t, lines); got != "[12:00:03] [Server thread/INFO]: <Alex> 3" {
+		t.Fatalf("line after the unfinished long one = %.80q (%d bytes)", got, len(got))
+	}
+	// And a line of exactly the limit is kept.
+	exact := "[12:00:04] [Server thread/INFO]: <Alex> "
+	exact += strings.Repeat("4", maxTailLine-len(exact)-1)
+	appendTo(t, path, exact+"\n")
+	if got := next(t, lines); got != exact {
+		t.Fatalf("a line of the limit: %d bytes, want %d", len(got), len(exact))
+	}
+}
+
+// Whatever a log line holds, a chat message parsed from it names a player
+// as Minecraft or Floodgate would, and the message is the rest of that one
+// line.
+func FuzzParseChatMessage(f *testing.F) {
+	for _, s := range []string{
+		"[12:00:00] [Server thread/INFO]: <Steve> 1",
+		"[12:00:00] [Async Chat Thread - #0/INFO]: [Not Secure] <.Bedrock_1> 2",
+		"[12:00:00] [Server thread/INFO]: <Steve> [12:00:01] [Server thread/INFO]: <Alex> 3",
+		"[12:00:00] [Server thread/INFO]: <St eve> 1",
+	} {
+		f.Add(s)
+	}
+	name := regexp.MustCompile(`^[.\w]+$`)
+	f.Fuzz(func(t *testing.T, line string) {
+		player, msg, ok := ParseChatMessage(line)
+		if !ok {
+			return
+		}
+		if !name.MatchString(player) || msg == "" || strings.ContainsAny(msg, "\n") || !strings.HasSuffix(line, "<"+player+"> "+msg) {
+			t.Fatalf("ParseChatMessage(%q) = %q, %q", line, player, msg)
+		}
+	})
 }
