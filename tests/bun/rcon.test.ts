@@ -1,6 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { RconClient } from "../../embedded/bun/runtime/rcon";
-import { TYPE_AUTH_RESPONSE, TYPE_RESPONSE, fakeRcon, packet, settled, type FakeRcon } from "./helpers";
+import {
+  TYPE_AUTH,
+  TYPE_AUTH_RESPONSE,
+  TYPE_COMMAND,
+  TYPE_RESPONSE,
+  fakeRcon,
+  packet,
+  paperReply,
+  settled,
+  type FakeRcon,
+} from "./helpers";
 
 const PASSWORD = "test-password";
 const FAST = { authMs: 300, commandMs: 300 };
@@ -246,5 +256,106 @@ describe("command", () => {
     });
 
     expect(await settled(c.command("list"))).toEqual({ ok: "echo:list" });
+  });
+});
+
+describe("replies over 4096 characters", () => {
+  // Paper cuts a reply into packets of 4096 characters: `list` with many
+  // players, `help`, a long `whitelist list`. The client took the first
+  // packet as the whole reply, and the rest answered the next command.
+  test("a 10 KB reply in three packets comes back whole, and the next command gets its own", async () => {
+    const big = Array.from({ length: 1000 }, (_, i) => `player${String(i).padStart(3, "0")}`).join(", ").slice(0, 10_240);
+    // Three packets: 4096 + 4096 + 2048 characters, 14 bytes of framing each.
+    expect(paperReply(1, big).length).toBe(3 * 14 + 10_240);
+    const c = await connected({
+      onCommand(socket, id, body) {
+        socket.write(paperReply(id, body === "list" ? big : `echo:${body}`));
+      },
+    });
+
+    expect(await settled(c.command("list"))).toEqual({ ok: big });
+    expect(await settled(c.command("say hi"))).toEqual({ ok: "echo:say hi" });
+    expect(server!.dropped).toBe(0);
+    expect(c.isConnected).toBe(true);
+  });
+
+  test("the end of a reply is found when it fills its last packet, and when it is empty", async () => {
+    const exact = "x".repeat(2 * 4096);
+    const c = await connected({
+      onCommand(socket, id, body) {
+        socket.write(paperReply(id, body === "exact" ? exact : ""));
+      },
+    });
+
+    expect(await settled(c.command("exact"))).toEqual({ ok: exact });
+    expect(await settled(c.command("empty"))).toEqual({ ok: "" });
+    // auth, then for each command the command and one marker.
+    expect(server!.requests.map((r) => r.type)).toEqual([TYPE_AUTH, TYPE_COMMAND, TYPE_RESPONSE, TYPE_COMMAND, TYPE_RESPONSE]);
+  });
+
+  test("characters past one byte, and one cut between two packets, come back whole", async () => {
+    const reply = "é€😀".repeat(3000);
+    const c = await connected({
+      onCommand(socket, id) {
+        const bytes = Buffer.from(reply, "utf-8");
+        // Cut inside the first "€" past the 4096th byte.
+        const cut = bytes.indexOf(Buffer.from("€"), 4096) + 1;
+        const raw = (part: Buffer) => {
+          const head = Buffer.alloc(12);
+          head.writeInt32LE(10 + part.length, 0);
+          head.writeInt32LE(id, 4);
+          head.writeInt32LE(TYPE_RESPONSE, 8);
+          return Buffer.concat([head, part, Buffer.alloc(2)]);
+        };
+        socket.write(Buffer.concat([raw(bytes.subarray(0, cut)), raw(bytes.subarray(cut))]));
+      },
+    });
+
+    expect(await settled(c.command("list"))).toEqual({ ok: reply });
+  });
+
+  test("the marker leaves only after the reply has started, so it never shares a read with the command", async () => {
+    let seenWhileWorking: number[] = [];
+    const c = await connected({
+      async onCommand(socket, id, body) {
+        // A slow command: the server is still running it.
+        await Bun.sleep(100);
+        seenWhileWorking = server!.requests.map((r) => r.type);
+        socket.write(paperReply(id, `echo:${body}`.repeat(1000)));
+      },
+    });
+
+    expect(await settled(c.command("list"))).toEqual({ ok: "echo:list".repeat(1000) });
+    expect(seenWhileWorking).toEqual([TYPE_AUTH, TYPE_COMMAND]);
+    expect(server!.dropped).toBe(0);
+  });
+
+  test("a server that never answers the marker times the command out", async () => {
+    const c = await connected({
+      onCommand(socket, id) {
+        socket.write(packet(id, TYPE_RESPONSE, "partial"));
+        // Hold the connection so the marker is read but never answered.
+        return new Promise(() => {});
+      },
+    });
+
+    expect(await settled(c.command("list"))).toEqual({ error: "RCON command timed out" });
+  });
+});
+
+describe("request ids", () => {
+  // The id field is a signed 32-bit integer. Past 2^31 - 1 the counter
+  // could not be written into a packet, and every command failed.
+  test("wrap from 2^31 - 1 back to 1, and stay positive", async () => {
+    const c = await connected();
+    (c as any).requestId = 0x7fffffff - 2;
+
+    for (const cmd of ["a", "b", "c"]) {
+      expect(await settled(c.command(cmd))).toEqual({ ok: `echo:${cmd}` });
+    }
+
+    const ids = server!.requests.slice(1).map((r) => r.id);
+    // a, marker, b, marker, c, marker
+    expect(ids).toEqual([0x7ffffffe, 0x7fffffff, 1, 2, 3, 4]);
   });
 });

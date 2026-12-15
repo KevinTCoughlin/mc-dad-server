@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- RCON replies over 4096 characters come back whole. Paper sends a long reply (a long `whitelist list`, `minecraft:help`) in several packets. The Bun sidecar returned only the first packet. The Go CLI did the same, and its next command then found the rest of that reply, reconnected and sent that command a second time (in the console, `cmd say hi` after a long reply said hi twice). Both clients now send a marker after the first packet and join every packet up to the marker's answer. The Go client also accepts Paper's packets of 4096 non-ASCII characters (up to 12 KiB), which it refused. Request ids wrap back to 1 after 2^31 - 1 instead of overflowing. Fuzz targets for the Go client's framing run their seeds with `go test`.
 - Bun sidecar dashboard: it answers only to an IP address, `localhost`, its bind address and the names in the new `MC_ADMIN_ALLOWED_HOSTS`, so a web page that points its own domain at 127.0.0.1 (DNS rebinding) can no longer stop the server or read the log. It also refuses to be shown in another site's frame, where a page could have the operator click Stop.
 - Geyser 2.12.2 build 1336. Floodgate stays at 2.2.5 build 141.
 - Release binaries, the nightly build and the container image carry signed build provenance (GitHub artifact attestations). Check a download with `gh attestation verify <file> --repo KevinTCoughlin/mc-dad-server`; see [Verifying a download](SECURITY.md#verifying-a-download). Releases and the nightly build attach the bundle as `provenance.sigstore.json`.
