@@ -13,9 +13,15 @@ const PACKET_TYPE_RESPONSE = 0;
 // connection.
 const MAX_COMMAND_BYTES = 1446;
 
-// The server sends at most 4096 characters per packet. Anything far beyond
-// that is not an RCON packet, and must not be waited for or buffered.
+// The server sends at most 4096 characters per packet, and splits a longer
+// reply over several packets. Anything far beyond that is not an RCON
+// packet, and must not be waited for or buffered.
 const MAX_PACKET_SIZE = 1024 * 1024;
+
+// Request ids are positive int32s: the server answers a wrong password with
+// id -1, and the id field is 32 bits. The counter wraps from the largest back
+// to 1.
+const MAX_REQUEST_ID = 0x7fffffff;
 // 4 (id) + 4 (type) + 2 (null terminators): the smallest valid size field.
 const MIN_PACKET_SIZE = 10;
 
@@ -32,6 +38,10 @@ interface Request {
   id: number;
   auth: boolean;
   packet: Buffer;
+  /** Response bodies received so far, joined when the marker comes back. */
+  parts: Buffer[];
+  /** Id of the marker sent after the first part; null until then. */
+  markerId: number | null;
   resolve: (value: string) => void;
   reject: (reason: Error) => void;
   timer: ReturnType<typeof setTimeout> | null;
@@ -96,6 +106,8 @@ export class RconClient {
               id,
               auth: true,
               packet: self.encodePacket(id, PACKET_TYPE_AUTH, self.password),
+              parts: [],
+              markerId: null,
               resolve: () => {
                 self.authenticated = true;
                 resolve();
@@ -152,6 +164,8 @@ export class RconClient {
         id,
         auth: false,
         packet: this.encodePacket(id, PACKET_TYPE_COMMAND, cmd),
+        parts: [],
+        markerId: null,
         resolve,
         reject,
         timer: null,
@@ -172,8 +186,14 @@ export class RconClient {
     return this.authenticated && this.socket !== null;
   }
 
+  /**
+   * The next request id, from 1 to MAX_REQUEST_ID and round again. An id is
+   * not handed out again until 2^31 - 1 others have been, far more than are
+   * ever waiting at once, so a marker's id never matches a command's.
+   */
   private nextId(): number {
-    return ++this.requestId;
+    this.requestId = this.requestId >= MAX_REQUEST_ID ? 1 : this.requestId + 1;
+    return this.requestId;
   }
 
   private sendNext(): void {
@@ -262,7 +282,7 @@ export class RconClient {
 
       const id = this.buffer.readInt32LE(4);
       const type = this.buffer.readInt32LE(8);
-      const body = this.buffer.subarray(12, 12 + size - 10).toString("utf-8");
+      const body = this.buffer.subarray(12, 12 + size - 10);
 
       this.buffer = this.buffer.subarray(totalPacketSize);
 
@@ -279,13 +299,36 @@ export class RconClient {
           this.drop(socket, new Error("RCON authentication failed"));
           return;
         }
-        this.finish(request, () => request.resolve(body));
+        this.finish(request, () => request.resolve(body.toString("utf-8")));
         continue;
       }
 
-      // Command response
-      if (type === PACKET_TYPE_RESPONSE && id === request.id) {
-        this.finish(request, () => request.resolve(body));
+      if (type !== PACKET_TYPE_RESPONSE) continue;
+
+      // A reply longer than 4096 characters comes in several packets, and
+      // nothing marks the last one: the last can be exactly 4096 characters
+      // too. The server handles one request at a time and writes every packet
+      // of a reply before it reads the next request. So after the first
+      // packet, the client sends a marker: a SERVERDATA_RESPONSE_VALUE
+      // packet, which the server answers with "Unknown request 0" under the
+      // marker's id. Everything before that answer is the reply. The marker
+      // goes out only once the first packet is here: written right behind
+      // the command it could arrive in the same read, and the server closes
+      // the connection for that.
+      if (id === request.id) {
+        request.parts.push(body);
+        if (request.markerId === null) {
+          request.markerId = this.nextId();
+          socket.write(this.encodePacket(request.markerId, PACKET_TYPE_RESPONSE, ""));
+        }
+        continue;
+      }
+      if (id === request.markerId) {
+        // Joined as bytes and decoded once. Paper cuts a reply between UTF-16
+        // characters, so each packet is whole UTF-8, but a server that cut
+        // inside a character would get it back whole this way too.
+        const reply = Buffer.concat(request.parts).toString("utf-8");
+        this.finish(request, () => request.resolve(reply));
       }
     }
   }

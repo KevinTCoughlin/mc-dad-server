@@ -21,6 +21,30 @@ export const TYPE_COMMAND = 2;
 export const TYPE_AUTH_RESPONSE = 2;
 export const TYPE_RESPONSE = 0;
 
+/** Paper's packet size: RconClient.sendCmdResponse cuts every 4096 chars. */
+export const PAPER_CHUNK_CHARS = 4096;
+
+/**
+ * A reply cut the way Paper cuts one: every 4096 UTF-16 characters, at least
+ * one piece even for an empty reply. A cut can split a surrogate pair (an
+ * emoji); each half is then encoded on its own and the character is lost on
+ * the server side (Java writes "?", Node U+FFFD), before any client sees it.
+ */
+export function paperChunks(reply: string): string[] {
+  const chunks: string[] = [];
+  let rest = reply;
+  do {
+    chunks.push(rest.slice(0, PAPER_CHUNK_CHARS));
+    rest = rest.slice(PAPER_CHUNK_CHARS);
+  } while (rest.length > 0);
+  return chunks;
+}
+
+/** paperChunks(reply), each in its own response packet. */
+export function paperReply(id: number, reply: string): Buffer {
+  return Buffer.concat(paperChunks(reply).map((chunk) => packet(id, TYPE_RESPONSE, chunk)));
+}
+
 /** Binds `listen` to a random port in 40000-59999, retrying on a taken one. */
 export function onRandomPort<T>(listen: (port: number) => T): { port: number; value: T } {
   let lastError: unknown;
@@ -48,6 +72,8 @@ export interface FakeRcon {
   port: number;
   /** Command bodies the server ran, in order. */
   commands: string[];
+  /** Id and type of every request read, in order: auth, commands, markers. */
+  requests: Array<{ id: number; type: number }>;
   /** Connections accepted so far. */
   connections: number;
   /** Connections the server dropped for a read it could not accept. */
@@ -61,9 +87,10 @@ export interface FakeRconOptions {
   password?: string;
   /**
    * Replaces the reply to a command. Write to `socket` directly; the default
-   * is one response packet holding `echo:<command>`.
+   * is one response packet holding `echo:<command>`. The server reads the
+   * next request only once a returned promise settles.
    */
-  onCommand?: (socket: any, id: number, body: string) => void;
+  onCommand?: (socket: any, id: number, body: string) => void | Promise<void>;
   /** Replaces the reply to the auth packet. */
   onAuth?: (socket: any, id: number, body: string) => void;
 }
@@ -71,11 +98,23 @@ export interface FakeRconOptions {
 /**
  * A stand-in RCON server that reads requests the way the Minecraft dedicated
  * server does (RconClient.run): one read of up to 1460 bytes has to hold
- * exactly one packet, or the connection is closed.
+ * exactly one packet, or the connection is closed. Requests are handled one
+ * at a time, so a reply is written whole before the next request is looked
+ * at, and any other packet type gets "Unknown request <type in hex>" under
+ * its own id, as Paper answers the client's end-of-reply marker.
  */
 export function fakeRcon(options: FakeRconOptions = {}): FakeRcon {
   const password = options.password ?? "test-password";
-  const state = { commands: [] as string[], connections: 0, dropped: 0, open: new Set<any>() };
+  const state = {
+    commands: [] as string[],
+    requests: [] as Array<{ id: number; type: number }>,
+    connections: 0,
+    dropped: 0,
+    open: new Set<any>(),
+  };
+  // Paper's RconClient is one thread per connection: read, run, write the
+  // whole reply, read again.
+  let turn: Promise<unknown> = Promise.resolve();
 
   const { port, value: server } = onRandomPort((p) =>
     Bun.listen({
@@ -96,14 +135,20 @@ export function fakeRcon(options: FakeRconOptions = {}): FakeRcon {
           const id = buf.readInt32LE(4);
           const type = buf.readInt32LE(8);
           const body = buf.subarray(12, buf.length - 2).toString("utf-8");
-          if (type === TYPE_AUTH) {
-            if (options.onAuth) return options.onAuth(socket, id, body);
-            socket.write(packet(body === password ? id : -1, TYPE_AUTH_RESPONSE, ""));
-          } else if (type === TYPE_COMMAND) {
-            state.commands.push(body);
-            if (options.onCommand) return options.onCommand(socket, id, body);
-            socket.write(packet(id, TYPE_RESPONSE, `echo:${body}`));
-          }
+          state.requests.push({ id, type });
+          const handle = () => {
+            if (type === TYPE_AUTH) {
+              if (options.onAuth) return options.onAuth(socket, id, body);
+              socket.write(packet(body === password ? id : -1, TYPE_AUTH_RESPONSE, ""));
+            } else if (type === TYPE_COMMAND) {
+              state.commands.push(body);
+              if (options.onCommand) return options.onCommand(socket, id, body);
+              socket.write(packet(id, TYPE_RESPONSE, `echo:${body}`));
+            } else {
+              socket.write(packet(id, TYPE_RESPONSE, `Unknown request ${(type >>> 0).toString(16)}`));
+            }
+          };
+          turn = turn.then(handle).catch(() => {});
         },
         close(socket) {
           state.open.delete(socket);

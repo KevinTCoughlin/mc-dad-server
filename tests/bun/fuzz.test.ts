@@ -8,7 +8,7 @@ import { EventBus } from "../../embedded/bun/runtime/events";
 import { LogParser } from "../../embedded/bun/runtime/log-parser";
 import { RconClient } from "../../embedded/bun/runtime/rcon";
 import type { McEventName } from "../../embedded/bun/runtime/types";
-import { fakeRcon, packet, settled, TYPE_AUTH_RESPONSE, TYPE_RESPONSE } from "./helpers";
+import { fakeRcon, packet, paperChunks, paperReply, settled, TYPE_AUTH_RESPONSE, TYPE_RESPONSE } from "./helpers";
 
 const SCALE = Math.max(1, Number(process.env.FUZZ_ITERATIONS ?? "1"));
 
@@ -179,7 +179,7 @@ describe("RCON framing fuzz", () => {
               ]),
             );
           }
-          void dribble(r, socket, Buffer.concat([...noise, packet(id, TYPE_RESPONSE, body)]));
+          return dribble(r, socket, Buffer.concat([...noise, packet(id, TYPE_RESPONSE, body)]));
         },
       });
       const client = new RconClient("127.0.0.1", rcon.port, "test-password", { authMs: 2000, commandMs: 2000 });
@@ -195,6 +195,70 @@ describe("RCON framing fuzz", () => {
       }
     }
   }, 60_000 * SCALE);
+
+  // Replies past 4096 characters come in several packets. Cut them the way
+  // Paper does (every 4096 characters) or at random bytes, even inside a
+  // character, with noise between the packets: each command still gets its
+  // whole reply, and the next command is not handed the rest of it.
+  test("multi-packet replies come back whole, however they are cut", async () => {
+    const rounds = 40 * SCALE;
+    const rawPart = (id: number, part: Buffer) => rawPacket(10 + part.length, id, TYPE_RESPONSE, part);
+    for (let seed = 1; seed <= rounds; seed++) {
+      const r = rng(2_000_000 + seed);
+      const replies: string[] = [];
+      const rcon = fakeRcon({
+        onCommand: (socket, id) => {
+          const reply = randomText(r, r.pick([0, 4095, 4096, 4097, 8192, 12_288, 20_000]));
+          let packets: Buffer[];
+          if (r.next() < 0.5) {
+            packets = [paperReply(id, reply)];
+            // What Paper sends: a surrogate pair cut in two is lost before
+            // it leaves the server.
+            replies.push(paperChunks(reply).map((c) => Buffer.from(c, "utf-8").toString("utf-8")).join(""));
+          } else {
+            replies.push(reply);
+            const bytes = Buffer.from(reply, "utf-8");
+            packets = [];
+            let at = 0;
+            do {
+              const n = r.int(1, 6000);
+              packets.push(rawPart(id, bytes.subarray(at, at + n)));
+              at += n;
+            } while (at < bytes.length);
+          }
+          const stream: Buffer[] = [];
+          for (const p of packets) {
+            for (let k = r.int(0, 2); k > 0; k--) {
+              stream.push(
+                r.pick([
+                  packet(id + 1000, TYPE_RESPONSE, "other request"),
+                  packet(id - 1, TYPE_RESPONSE, "stale"),
+                  packet(id, TYPE_AUTH_RESPONSE, "not a response"),
+                  packet(-1, TYPE_RESPONSE, ""),
+                ]),
+              );
+            }
+            stream.push(p);
+          }
+          return dribble(r, socket, Buffer.concat(stream));
+        },
+      });
+      const client = new RconClient("127.0.0.1", rcon.port, "test-password", { authMs: 2000, commandMs: 5000 });
+      try {
+        await client.connect();
+        const cmds = Array.from({ length: r.int(1, 3) }, (_, i) => `cmd${i}`);
+        const results = await Promise.all(cmds.map((c) => settled(client.command(c), 10_000)));
+        expect({ seed, results, dropped: rcon.dropped }).toEqual({
+          seed,
+          results: replies.map((ok) => ({ ok })),
+          dropped: 0,
+        });
+      } finally {
+        client.disconnect();
+        rcon.stop();
+      }
+    }
+  }, 120_000 * SCALE);
 
   test("hostile bytes settle every command in time and never throw", async () => {
     const rounds = 60 * SCALE;
@@ -213,7 +277,7 @@ describe("RCON framing fuzz", () => {
             else if (kind === 3) parts.push(rawPacket(10 + body.length, r.int(-5, 5) + id, r.int(-1, 3), body));
             else parts.push(packet(id, TYPE_RESPONSE, body.toString()));
           }
-          void dribble(r, socket, Buffer.concat(parts));
+          return dribble(r, socket, Buffer.concat(parts));
         },
       });
       const client = new RconClient("127.0.0.1", rcon.port, "test-password", { authMs: 1000, commandMs: 300 });
@@ -233,7 +297,7 @@ describe("RCON framing fuzz", () => {
     for (const [size, ok] of [[MAX, true], [MAX + 1, false]] as const) {
       const r = rng(size);
       const body = Buffer.alloc(size - 10, 0x61);
-      const rcon = fakeRcon({ onCommand: (socket, id) => void dribble(r, socket, rawPacket(size, id, 0, body)) });
+      const rcon = fakeRcon({ onCommand: (socket, id) => dribble(r, socket, rawPacket(size, id, 0, body)) });
       const client = new RconClient("127.0.0.1", rcon.port, "test-password", { authMs: 1000, commandMs: 10_000 });
       try {
         await client.connect();

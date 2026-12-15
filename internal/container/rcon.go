@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -24,8 +26,21 @@ const (
 
 	packetTypeResponse int32 = 0
 
-	// maxRCONBodySize is the maximum size of an RCON response body in bytes.
-	maxRCONBodySize = 4096
+	// maxRCONBodySize is the largest packet body accepted, in bytes. The
+	// server cuts a reply every 4096 UTF-16 characters
+	// (RconClient.sendCmdResponse), and one character is at most 3 bytes of
+	// UTF-8, so a full packet of accented text is past 4096 bytes.
+	maxRCONBodySize = 3 * 4096
+
+	// maxRCONResponseSize caps a whole reply, all packets joined. A real
+	// one (`minecraft:help`, a long `whitelist list`) is a few tens of KiB.
+	// A peer that keeps sending must not grow the buffer without end when
+	// the caller set no deadline.
+	maxRCONResponseSize = 1 << 20
+
+	// maxRequestID is the largest request id. Ids stay positive: the server
+	// answers a wrong password with -1. After this the counter wraps to 1.
+	maxRequestID int32 = math.MaxInt32
 )
 
 // ErrDesynchronized reports that a response arrived for a different request
@@ -135,30 +150,65 @@ func (r *RCONClient) Command(ctx context.Context, cmd string) (string, error) {
 	}
 
 	if deadline, ok := ctx.Deadline(); ok {
-		_ = r.conn.SetDeadline(deadline)
-		defer func() { _ = r.conn.SetDeadline(time.Time{}) }()
+		// conn, not r.conn: a failed command sets r.conn to nil before this
+		// deferred reset runs.
+		conn := r.conn
+		_ = conn.SetDeadline(deadline)
+		defer func() { _ = conn.SetDeadline(time.Time{}) }()
 	}
 
 	id := r.nextID()
 	if err := r.writePacket(id, packetTypeCommand, cmd); err != nil {
+		r.closeLocked()
 		return "", fmt.Errorf("rcon command write: %w", err)
 	}
 
-	respID, _, body, err := r.readPacket()
-	if err != nil {
-		return "", fmt.Errorf("rcon command read: %w", err)
+	// A reply longer than 4096 characters comes in several packets, and
+	// nothing marks the last one: it can be exactly 4096 characters too. The
+	// server handles one request at a time and writes every packet of a
+	// reply before it reads the next request. So once the first packet is
+	// here, a marker follows: a SERVERDATA_RESPONSE_VALUE packet, which the
+	// server answers with "Unknown request 0" under the marker's id. The
+	// packets before that answer are the reply. The marker waits for the
+	// first packet because, written right behind the command, it could reach
+	// the server in the same read, and the server closes the connection for
+	// that.
+	var reply strings.Builder
+	marker := int32(0)
+	for {
+		respID, respType, body, err := r.readPacket()
+		if err != nil {
+			// Part of a reply may still be on its way: the stream position
+			// is lost.
+			r.closeLocked()
+			return "", fmt.Errorf("rcon command read: %w", err)
+		}
+		switch {
+		case marker != 0 && respID == marker:
+			return reply.String(), nil
+		case respID == id && respType == packetTypeResponse:
+			if reply.Len()+len(body) > maxRCONResponseSize {
+				r.closeLocked()
+				return "", fmt.Errorf("rcon response larger than %d bytes", maxRCONResponseSize)
+			}
+			reply.WriteString(body)
+			if marker == 0 {
+				marker = r.nextID()
+				if err := r.writePacket(marker, packetTypeResponse, ""); err != nil {
+					r.closeLocked()
+					return "", fmt.Errorf("rcon command write: %w", err)
+				}
+			}
+		default:
+			// The stream is out of step with the request sequence: a
+			// response for another request is still queued. Every later read
+			// on this connection would inherit the skew, so drop it: the
+			// caller's reconnect path recognises ErrDesynchronized and
+			// starts fresh.
+			r.closeLocked()
+			return "", fmt.Errorf("%w: got response ID %d, want %d", ErrDesynchronized, respID, id)
+		}
 	}
-	if respID != id {
-		// The stream is out of step with the request sequence — a response
-		// for another request is still queued (Minecraft splits responses
-		// larger than 4 KiB across packets). Every later read on this
-		// connection would inherit the skew, so drop it: the caller's
-		// reconnect path recognises ErrDesynchronized and starts fresh.
-		r.closeLocked()
-		return "", fmt.Errorf("%w: got response ID %d, want %d", ErrDesynchronized, respID, id)
-	}
-
-	return body, nil
 }
 
 // closeLocked closes the connection. Must be called with r.mu held.
@@ -184,8 +234,20 @@ func (r *RCONClient) Close() error {
 	return err
 }
 
+// nextID returns the next request id, from 1 to maxRequestID and round
+// again. An id comes back only after 2^31 - 1 others, so a marker's id is
+// never one a command in flight uses.
 func (r *RCONClient) nextID() int32 {
-	return r.reqID.Add(1)
+	for {
+		cur := r.reqID.Load()
+		next := cur + 1
+		if cur >= maxRequestID || cur < 0 {
+			next = 1
+		}
+		if r.reqID.CompareAndSwap(cur, next) {
+			return next
+		}
+	}
 }
 
 func (r *RCONClient) writePacket(id, pktType int32, body string) error {
