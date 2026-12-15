@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Geyser 2.12.2 build 1336. Floodgate stays at 2.2.5 build 141.
 - Release binaries, the nightly build and the container image carry signed build provenance (GitHub artifact attestations). Check a download with `gh attestation verify <file> --repo KevinTCoughlin/mc-dad-server`; see [Verifying a download](SECURITY.md#verifying-a-download). Releases and the nightly build attach the bundle as `provenance.sigstore.json`.
 - Geyser 2.12.2 build 1335. Floodgate stays at 2.2.5 build 141.
 
