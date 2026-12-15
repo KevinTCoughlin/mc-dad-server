@@ -116,8 +116,8 @@ func (c *Manager) SendCommand(ctx context.Context, cmd string) error {
 		return nil
 	}
 
-	// Reconnect once on connection errors.
-	if !isConnectionError(err) {
+	// Reconnect once on connection errors, unless ctx ended the command.
+	if !isConnectionError(err) || ctx.Err() != nil {
 		return err
 	}
 	_ = rc.Close()
