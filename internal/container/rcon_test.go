@@ -28,6 +28,10 @@ type rconTestServer struct {
 	password string
 	// handler is called for each command packet; return the response body.
 	handler func(cmd string) string
+	// hangUp, when set and it returns true for a command, makes the server
+	// run the command, send the first packets packets of its reply, and
+	// close the connection.
+	hangUp func(cmd string) (packets int, ok bool)
 	// requests holds the id and type of every packet read, in order.
 	requests []testRequest
 	// commands holds the body of every command run, in order.
@@ -93,6 +97,16 @@ func (s *rconTestServer) Close() {
 	s.mu.Unlock()
 }
 
+// dropConns closes every connection accepted so far and keeps listening,
+// like a server that timed out or restarted between two commands.
+func (s *rconTestServer) dropConns() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.conns {
+		_ = c.Close()
+	}
+}
+
 // Serve accepts connections and handles them. It keeps accepting new
 // connections so that reconnect tests work.
 func (s *rconTestServer) Serve(t *testing.T) {
@@ -137,7 +151,16 @@ func (s *rconTestServer) handleConn(t *testing.T, conn net.Conn) {
 			if s.handler != nil {
 				resp = s.handler(body)
 			}
-			for _, chunk := range paperChunks(resp) {
+			chunks := paperChunks(resp)
+			if s.hangUp != nil {
+				if n, ok := s.hangUp(body); ok {
+					for _, chunk := range chunks[:min(n, len(chunks))] {
+						writeTestPacket(t, conn, id, packetTypeResponse, chunk)
+					}
+					return
+				}
+			}
+			for _, chunk := range chunks {
 				writeTestPacket(t, conn, id, packetTypeResponse, chunk)
 			}
 		default:

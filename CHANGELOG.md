@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Go CLI no longer runs a command twice. When a reply failed on a reused RCON connection, it reconnected and sent the command again, so a server that ran `give` or `ban` and then dropped the connection ran it twice. Now it checks that the connection is still open before writing, and sends a command again only when nothing of it went out (the connection was already closed, or the write was refused outright). Any failure after the write goes to the caller.
+- The Bun sidecar dashboard can whitelist Bedrock players. A name with Floodgate's prefix (`.Steve`, or `.Cool Kid` for a gamertag with a space) goes to Floodgate's `fwhitelist`, which finds the Xbox account even before the player has joined. The prefix comes from `plugins/floodgate/config.yml` in the server folder, or `MC_FLOODGATE_PREFIX`, and defaults to `.`.
 - `backup` backs up a world that is a link to a folder elsewhere, such as another disk. It archived only the link and then failed. A link inside a world is kept as a link, and a named pipe in a world fails the backup at once, where it hung with auto-save off.
 - The Go RCON client refuses a command with a NUL or a line break, or longer than the 1446 bytes the server reads, before sending it, as the Bun sidecar does. A longer one made the server drop the connection, and the CLI reconnected and sent it again. A command whose context is cancelled now returns, with or without a deadline, and is not sent again.
 - The console shows a log line over 1 MiB in pieces, and the map vote drops a line over 64 KiB, where both held the whole line in memory however long.

@@ -1,6 +1,7 @@
 import type { McServer } from "./server";
 import { StatsStore } from "./stats";
-import { isAbsolute, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
 
 interface AdminActionRequest {
   action: "start" | "stop" | "say" | "whitelist";
@@ -20,6 +21,96 @@ const WHITELIST_MODES = new Set(["on", "off", "list", "reload", "add", "remove"]
 // reading a body that size under start.sh's memory limit aborts the sidecar.
 const MAX_BODY_BYTES = 64 * 1024;
 const ALLOWED_START_COMMANDS = new Set(["./start.sh", "start.sh", "mc-dad-server", "mc-dad-server.exe"]);
+
+// A Java player name: what Mojang accounts allow.
+const JAVA_NAME = /^[A-Za-z0-9_]{3,16}$/;
+// What follows Floodgate's prefix in a Bedrock player's name: an Xbox
+// gamertag, which holds letters, digits and spaces. Floodgate writes each
+// space as "_" in the Java name, and a gamertag has no "_" of its own, so a
+// "_" typed in the dashboard is read back as a space.
+const BEDROCK_GAMERTAG = /^[A-Za-z0-9](?:[A-Za-z0-9 ]*[A-Za-z0-9])?$/;
+// Floodgate's default `username-prefix`.
+const DEFAULT_FLOODGATE_PREFIX = ".";
+// A prefix the dashboard can put in a command: printable ASCII without a
+// space (an argument ends there), `"` or `\` (the name may be quoted), and
+// no leading `@`, which would make the name a target selector. Floodgate
+// itself replaces a prefix of 16 or more characters with ".".
+const SAFE_FLOODGATE_PREFIX = /^(?!@)[!#-\[\]-~]{1,15}$/;
+
+/**
+ * The prefix Floodgate puts in front of Bedrock players' names, or null when
+ * the dashboard cannot tell Bedrock names apart (an empty prefix) or cannot
+ * send one safely. MC_FLOODGATE_PREFIX wins; otherwise `username-prefix` in
+ * the server's plugins/floodgate/config.yml; otherwise Floodgate's default.
+ */
+export function floodgatePrefix(serverDir: string, env: Record<string, string | undefined> = process.env): string | null {
+  let prefix = DEFAULT_FLOODGATE_PREFIX;
+  let source = "the default";
+  const fromEnv = env.MC_FLOODGATE_PREFIX;
+  if (fromEnv !== undefined && fromEnv.trim() !== "") {
+    prefix = fromEnv.trim();
+    source = "MC_FLOODGATE_PREFIX";
+  } else if (serverDir) {
+    const file = join(serverDir, "plugins", "floodgate", "config.yml");
+    let text: string | null = null;
+    try {
+      text = readFileSync(file, "utf-8");
+    } catch {
+      // No Floodgate here (or the server runs in a container): the default.
+    }
+    const configured = text === null ? null : yamlString(text, "username-prefix");
+    if (configured !== null) {
+      prefix = configured;
+      source = file;
+    }
+  }
+  if (prefix.length >= 16) prefix = DEFAULT_FLOODGATE_PREFIX;
+  if (prefix === "") return null;
+  if (!SAFE_FLOODGATE_PREFIX.test(prefix)) {
+    console.warn(
+      `[mc-admin] Floodgate prefix ${JSON.stringify(prefix)} from ${source} cannot be used in a command; ` +
+        `the dashboard whitelists Java names only`,
+    );
+    return null;
+  }
+  return prefix;
+}
+
+/** A top-level `key: value` string from YAML, quoted or not, or null. */
+function yamlString(text: string, key: string): string | null {
+  const line = text.split(/\r?\n/).find((l) => l.startsWith(`${key}:`));
+  if (line === undefined) return null;
+  const raw = line.slice(key.length + 1).trim();
+  const double = /^"([^"\\]*)"\s*(?:#.*)?$/.exec(raw);
+  if (double) return double[1];
+  const single = /^'([^']*)'\s*(?:#.*)?$/.exec(raw);
+  if (single) return single[1];
+  const plain = /^([^\s"'#][^#]*?)?\s*(?:#.*)?$/.exec(raw);
+  return plain ? (plain[1] ?? "") : null;
+}
+
+/**
+ * The whitelist command for a player name typed into the dashboard, or ""
+ * when the name is neither a Java name nor a Bedrock one. A Bedrock name
+ * (the Floodgate prefix, then a gamertag) goes to Floodgate's `fwhitelist`,
+ * which finds the player's Xbox account: `whitelist` looks a name up among
+ * Java accounts and does not find a Bedrock player who has not joined yet.
+ * Nothing but the prefix, letters, digits, `_` and spaces reaches the
+ * command, so no line break, NUL, `§` or selector can.
+ */
+export function whitelistCommand(mode: "add" | "remove", player: string, prefix: string | null): string {
+  if (prefix !== null && player.startsWith(prefix)) {
+    const gamertag = player.slice(prefix.length).replaceAll("_", " ");
+    if (!BEDROCK_GAMERTAG.test(gamertag)) return "";
+    const name = prefix + gamertag;
+    // Floodgate takes a name of at most 16 characters, prefix included, and
+    // reads anything longer as a UUID.
+    if (name.length > 16) return "";
+    return `fwhitelist ${mode} ${gamertag.includes(" ") ? `"${name}"` : name}`;
+  }
+  if (!JAVA_NAME.test(player)) return "";
+  return `whitelist ${mode} ${player}`;
+}
 
 const DEFAULT_ADMIN_HOST = "127.0.0.1";
 const DEFAULT_ADMIN_PORT = 8080;
@@ -67,6 +158,7 @@ export class AdminControlPlane {
   private readonly host = adminHost();
   private readonly port = adminPort();
   private readonly allowedHosts = allowedHostNames(this.host);
+  private readonly floodgatePrefix: string | null;
   private readonly logBuffer: string[] = [];
   private readonly maxLogLines = 400;
   private readonly clients = new Set<SseClient>();
@@ -77,7 +169,9 @@ export class AdminControlPlane {
   constructor(
     private readonly mc: McServer,
     private readonly stats: StatsStore,
+    serverDir: string = process.env.MC_SERVER_DIR ?? "",
   ) {
+    this.floodgatePrefix = floodgatePrefix(serverDir);
     this.wireEvents();
   }
 
@@ -353,13 +447,7 @@ export class AdminControlPlane {
     }
 
     const player = typeof body.player === "string" ? body.player.trim() : "";
-    if (!/^[A-Za-z0-9_]{3,16}$/.test(player)) {
-      return "";
-    }
-    if (mode === "remove") {
-      return `whitelist remove ${player}`;
-    }
-    return `whitelist add ${player}`;
+    return whitelistCommand(mode === "remove" ? "remove" : "add", player, this.floodgatePrefix);
   }
 
   private sseResponse(): Response {
@@ -460,7 +548,7 @@ export class AdminControlPlane {
       <input id="sayMessage" placeholder="Message to broadcast" />
       <button onclick="sendSay()">Say</button>
       <br />
-      <input id="whitelistPlayer" placeholder="Player" />
+      <input id="whitelistPlayer" placeholder="Player (Bedrock: .Gamertag)" />
       <button onclick="sendWhitelist('add')">Whitelist Add</button>
       <button onclick="sendWhitelist('remove')">Whitelist Remove</button>
     </div>

@@ -73,7 +73,7 @@ func FuzzPacketRoundTrip(f *testing.F) {
 		defer func() { _ = b.Close() }()
 		w := &RCONClient{conn: a}
 		r := &RCONClient{conn: b}
-		go func() { _ = w.writePacket(id, packetTypeCommand, cmd) }()
+		go func() { _, _ = w.writePacket(id, packetTypeCommand, cmd) }()
 		_ = b.SetDeadline(time.Now().Add(2 * time.Second))
 		gotID, gotType, gotBody, err := r.readPacket()
 		if err != nil || gotID != id || gotType != packetTypeCommand || gotBody != cmd {
@@ -148,9 +148,17 @@ func FuzzCommandReply(f *testing.F) {
 		a, b := net.Pipe()
 		defer func() { _ = a.Close() }()
 		defer func() { _ = b.Close() }()
-		// The server side: read the command and the marker, and send stream.
-		go func() { _, _ = io.Copy(io.Discard, b) }()
-		go func() { _, _ = b.Write(stream); _ = b.Close() }()
+		// The server side: read the command, then send stream while reading
+		// the marker. Command checks the connection is still open before it
+		// writes, so the stream must not arrive before the command.
+		go func() {
+			if _, _, _, err := readTestPacket(b); err != nil {
+				return
+			}
+			go func() { _, _ = io.Copy(io.Discard, b) }()
+			_, _ = b.Write(stream)
+			_ = b.Close()
+		}()
 
 		c := &RCONClient{conn: a}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
