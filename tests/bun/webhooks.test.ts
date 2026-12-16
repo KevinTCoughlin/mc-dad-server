@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { McServer } from "../../embedded/bun/runtime/server";
-import { WebhookServer } from "../../embedded/bun/runtime/webhooks";
+import { envPort, WebhookServer } from "../../embedded/bun/runtime/webhooks";
 import { fakeRcon, freePort, type FakeRcon } from "./helpers";
 
 let rcon: FakeRcon;
@@ -95,4 +95,51 @@ test("an empty WEBHOOK_HOST binds 127.0.0.1, not every interface", () => {
     server.stop();
   }
   expect(lines).toEqual([`[mc-scripts] Webhook server listening on 127.0.0.1:${process.env.WEBHOOK_PORT}`]);
+});
+
+test("a WEBHOOK_PORT that is not a port means the script's port", () => {
+  // parseInt read "abc" as NaN, which passed the range check, so the server
+  // never started, and "8080x" as 8080.
+  for (const value of ["abc", "8080x", "1e4", "0x1F90", "70000"]) {
+    process.env.WEBHOOK_HOST = "127.0.0.1";
+    process.env.WEBHOOK_PORT = value;
+    const port = freePort();
+    const lines: string[] = [];
+    const { log, warn, error } = console;
+    console.log = (...args: unknown[]) => lines.push(args.join(" "));
+    console.warn = (...args: unknown[]) => lines.push(args.join(" "));
+    console.error = (...args: unknown[]) => lines.push(args.join(" "));
+    const server = new WebhookServer();
+    try {
+      server.start(port);
+    } finally {
+      console.log = log;
+      console.warn = warn;
+      console.error = error;
+      server.stop();
+    }
+    expect(lines).toEqual([
+      `[mc-scripts] WEBHOOK_PORT="${value}" is not a port from 1 to 65535, using the default`,
+      `[mc-scripts] Webhook server listening on 127.0.0.1:${port}`,
+    ]);
+  }
+});
+
+test("envPort takes only a whole number from 1 to 65535", () => {
+  const { warn } = console;
+  console.warn = () => {};
+  try {
+    for (const [value, want] of [
+      ["25575", 25575], [" 8080 ", 8080], ["65535", 65535], ["1", 1],
+      ["", undefined], ["  ", undefined], ["0", undefined], ["65536", undefined],
+      ["-1", undefined], ["25575abc", undefined], ["NaN", undefined], ["2.5e4", undefined],
+    ] as const) {
+      process.env.MC_TEST_PORT = value;
+      expect(envPort("MC_TEST_PORT")).toBe(want);
+    }
+    delete process.env.MC_TEST_PORT;
+    expect(envPort("MC_TEST_PORT")).toBeUndefined();
+  } finally {
+    console.warn = warn;
+  }
 });

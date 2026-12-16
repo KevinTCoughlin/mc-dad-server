@@ -38,10 +38,21 @@ const (
 	// the caller set no deadline.
 	maxRCONResponseSize = 1 << 20
 
+	// maxRCONCommandSize is the longest command body sent, in bytes. The
+	// server reads a request into a 1460-byte buffer and drops the
+	// connection unless that one read holds the whole packet: 14 bytes of
+	// framing and the body.
+	maxRCONCommandSize = 1460 - 14
+
 	// maxRequestID is the largest request id. Ids stay positive: the server
 	// answers a wrong password with -1. After this the counter wraps to 1.
 	maxRequestID int32 = math.MaxInt32
 )
+
+// ErrInvalidCommand reports a command the server could not run as given,
+// so it is not sent: one with a NUL or a line break, or longer than
+// maxRCONCommandSize.
+var ErrInvalidCommand = errors.New("rcon command refused")
 
 // ErrDesynchronized reports that a response arrived for a different request
 // than the one just sent, leaving the connection unusable.
@@ -140,8 +151,21 @@ func (r *RCONClient) Connect(ctx context.Context) error {
 	return nil
 }
 
-// Command sends a command and returns the response body.
+// Command sends a command and returns the response body. It returns when
+// ctx is done, whether or not ctx has a deadline.
 func (r *RCONClient) Command(ctx context.Context, cmd string) (string, error) {
+	// The server reads a command up to its first NUL, so what runs would not
+	// be what the caller looked at; a line break writes a second line to
+	// the server log; and a longer command makes the server drop the
+	// connection, which the caller would take for a broken one and send it
+	// again. The Bun sidecar's client refuses the same.
+	if strings.ContainsAny(cmd, "\x00\r\n") {
+		return "", fmt.Errorf("%w: it contains a NUL or a line break", ErrInvalidCommand)
+	}
+	if len(cmd) > maxRCONCommandSize {
+		return "", fmt.Errorf("%w: %d bytes, the server accepts %d", ErrInvalidCommand, len(cmd), maxRCONCommandSize)
+	}
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -149,13 +173,17 @@ func (r *RCONClient) Command(ctx context.Context, cmd string) (string, error) {
 		return "", fmt.Errorf("rcon not connected")
 	}
 
-	if deadline, ok := ctx.Deadline(); ok {
-		// conn, not r.conn: a failed command sets r.conn to nil before this
-		// deferred reset runs.
-		conn := r.conn
-		_ = conn.SetDeadline(deadline)
-		defer func() { _ = conn.SetDeadline(time.Time{}) }()
-	}
+	// conn, not r.conn: a failed command sets r.conn to nil before these
+	// deferred calls run. The deadline is set every time, none if ctx has
+	// none, so a deadline a cancelled command left behind can't fail this
+	// one. A ctx cancelled without a deadline ends a read or write that
+	// would otherwise wait for ever, and Close with it, which waits for mu.
+	conn := r.conn
+	deadline, _ := ctx.Deadline()
+	_ = conn.SetDeadline(deadline)
+	defer func() { _ = conn.SetDeadline(time.Time{}) }()
+	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
+	defer stop()
 
 	id := r.nextID()
 	if err := r.writePacket(id, packetTypeCommand, cmd); err != nil {
@@ -181,6 +209,9 @@ func (r *RCONClient) Command(ctx context.Context, cmd string) (string, error) {
 			// Part of a reply may still be on its way: the stream position
 			// is lost.
 			r.closeLocked()
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return "", fmt.Errorf("rcon command read: %w (%w)", ctxErr, err)
+			}
 			return "", fmt.Errorf("rcon command read: %w", err)
 		}
 		switch {

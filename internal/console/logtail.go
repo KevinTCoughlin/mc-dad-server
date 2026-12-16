@@ -94,8 +94,10 @@ func readFromOffset(ctx context.Context, path string, offset int64) tea.Msg {
 		// Read one line and count its bytes. The file position after a
 		// bufio read is wherever its buffer stopped, often several lines
 		// on, so it cannot be the next offset. A line with no newline yet
-		// is still being written: leave it for a later poll.
-		chunk, err := bufio.NewReaderSize(f, scanBufInitial).ReadBytes('\n')
+		// is still being written: leave it for a later poll. At most
+		// scanBufMax bytes are read: ReadBytes alone holds a whole line,
+		// however long, and the rest of the file when it has no newline.
+		chunk, err := bufio.NewReaderSize(io.LimitReader(f, scanBufMax), scanBufInitial).ReadBytes('\n')
 		if err == nil {
 			_ = f.Close()
 			return logReadMsg{

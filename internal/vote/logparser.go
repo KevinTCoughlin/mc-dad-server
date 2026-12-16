@@ -31,6 +31,10 @@ func ParseChatMessage(line string) (player, message string, ok bool) {
 	return m[1], m[2], true
 }
 
+// maxTailLine is the longest log line TailLog passes on. A chat line is a
+// few hundred bytes; a longer line is something else, and is dropped.
+const maxTailLine = 64 << 10
+
 // TailLog opens a log file, seeks to the end, and sends new lines to the
 // returned channel. It polls for new data and stops when ctx is cancelled.
 func TailLog(ctx context.Context, path string) (<-chan string, error) {
@@ -55,10 +59,27 @@ func TailLog(ctx context.Context, path string) (<-chan string, error) {
 		// file each time it is asked, so lines written later are seen.
 		r := bufio.NewReader(f)
 		var pending []byte
+		// skipping: the line being read is longer than maxTailLine, so it is
+		// dropped up to its newline. ReadSlice, not ReadBytes: ReadBytes
+		// holds a whole line however long, and pending would too.
+		skipping := false
 		for {
-			chunk, err := r.ReadBytes('\n')
-			pending = append(pending, chunk...)
+			chunk, err := r.ReadSlice('\n')
+			if !skipping {
+				if len(pending)+len(chunk) > maxTailLine {
+					pending, skipping = pending[:0], true
+				} else {
+					pending = append(pending, chunk...)
+				}
+			}
+			if errors.Is(err, bufio.ErrBufferFull) {
+				continue
+			}
 			if err == nil {
+				if skipping {
+					skipping = false
+					continue
+				}
 				line := strings.TrimRight(string(pending), "\r\n")
 				pending = pending[:0]
 				select {
