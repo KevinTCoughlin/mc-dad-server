@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Geyser 2.12.2 build 1338. Floodgate stays at 2.2.5 build 141.
+- Container image builds retry a plugin download when the upstream answers 403. GitHub Actions shares runner addresses, and an unauthenticated call to the GitHub releases API (used to find the pinned Parkour jar) returns 403 once that address is rate limited. A failed download is no longer reported as an empty Parkour size mismatch.
 - The Go CLI no longer runs a command twice. When a reply failed on a reused RCON connection, it reconnected and sent the command again, so a server that ran `give` or `ban` and then dropped the connection ran it twice. Now it checks that the connection is still open before writing, and sends a command again only when nothing of it went out (the connection was already closed, or the write was refused outright). Any failure after the write goes to the caller.
 - The Bun sidecar dashboard can whitelist Bedrock players. A name with Floodgate's prefix (`.Steve`, or `.Cool Kid` for a gamertag with a space) goes to Floodgate's `fwhitelist`, which finds the Xbox account even before the player has joined. The prefix comes from `plugins/floodgate/config.yml` in the server folder, or `MC_FLOODGATE_PREFIX`, and defaults to `.`.
 - `backup` backs up a world that is a link to a folder elsewhere, such as another disk. It archived only the link and then failed. A link inside a world is kept as a link, and a named pipe in a world fails the backup at once, where it hung with auto-save off.
