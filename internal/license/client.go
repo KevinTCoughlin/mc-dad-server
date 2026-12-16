@@ -8,7 +8,9 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/KevinTCoughlin/mc-dad-server/internal/platform"
 )
@@ -53,26 +55,13 @@ func (c *Client) Validate(ctx context.Context, licenseKey, instanceID string) (*
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("sending request: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("reading response: %w", err)
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected status code %d: %s", resp.StatusCode, string(body))
-	}
-
 	var result ValidationResponse
-	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, fmt.Errorf("parsing response: %w", err)
+	ok, err := c.do(req, &result)
+	if err != nil {
+		return nil, err
 	}
-
+	result.Valid = result.Valid && ok
+	result.Error = snippet([]byte(result.Error))
 	return &result, nil
 }
 
@@ -93,26 +82,13 @@ func (c *Client) Activate(ctx context.Context, licenseKey, instanceName string) 
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("sending request: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("reading response: %w", err)
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected status code %d: %s", resp.StatusCode, string(body))
-	}
-
 	var result ActivationResponse
-	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, fmt.Errorf("parsing response: %w", err)
+	ok, err := c.do(req, &result)
+	if err != nil {
+		return nil, err
 	}
-
+	result.Activated = result.Activated && ok
+	result.Error = snippet([]byte(result.Error))
 	return &result, nil
 }
 
@@ -133,25 +109,77 @@ func (c *Client) Deactivate(ctx context.Context, licenseKey, instanceID string) 
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
+	var result DeactivationResponse
+	ok, err := c.do(req, &result)
+	if err != nil {
+		return nil, err
+	}
+	result.Deactivated = result.Deactivated && ok
+	result.Error = snippet([]byte(result.Error))
+	return &result, nil
+}
+
+// maxResponseSize caps a License API response body. A real one is under
+// 2 KiB.
+const maxResponseSize = 64 << 10
+
+// do sends req and decodes the JSON body into result. ok is true for a 200.
+//
+// The License API answers a key it rejects with a 4xx status and a JSON
+// body whose error field explains why: 404 "license_key not found.", 400
+// "This license key has reached the activation limit.", 422 for a missing
+// field. That is the API's answer, not a failure to reach it, so the body
+// is decoded into result like a 200 (valid or activated is false, error is
+// set). Only a transport error, a 429 or 5xx, or a body that is not that
+// JSON is returned as an error, which callers may treat as "offline".
+func (c *Client) do(req *http.Request, result any) (ok bool, err error) {
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("sending request: %w", err)
+		return false, fmt.Errorf("sending request: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseSize+1))
 	if err != nil {
-		return nil, fmt.Errorf("reading response: %w", err)
+		return false, fmt.Errorf("reading response: %w", err)
+	}
+	if len(body) > maxResponseSize {
+		return false, fmt.Errorf("status code %d: response larger than %d bytes", resp.StatusCode, maxResponseSize)
 	}
 
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected status code %d: %s", resp.StatusCode, string(body))
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity:
+		var answer struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(body, &answer) != nil || answer.Error == "" {
+			return false, fmt.Errorf("unexpected status code %d: %s", resp.StatusCode, snippet(body))
+		}
+	default:
+		return false, fmt.Errorf("unexpected status code %d: %s", resp.StatusCode, snippet(body))
 	}
 
-	var result DeactivationResponse
-	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, fmt.Errorf("parsing response: %w", err)
+	if err := json.Unmarshal(body, result); err != nil {
+		return false, fmt.Errorf("parsing response: %w", err)
 	}
+	return resp.StatusCode == http.StatusOK, nil
+}
 
-	return &result, nil
+// snippet returns the start of a response body or error field for a
+// message, with control characters replaced so a hostile or broken proxy
+// can't write escape sequences to the operator's terminal.
+func snippet(body []byte) string {
+	const maxLen = 200
+	s := strings.ToValidUTF8(string(body), "\uFFFD")
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
+	if len(s) > maxLen {
+		s = strings.ToValidUTF8(s[:maxLen], "") + "..."
+	}
+	return strings.TrimSpace(s)
 }
