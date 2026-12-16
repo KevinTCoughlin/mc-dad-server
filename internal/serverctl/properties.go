@@ -37,7 +37,7 @@ func logicalLines(data string) []string {
 	var out []string
 	var cur strings.Builder
 	continuing := false
-	for len(data) > 0 {
+	for data != "" {
 		var line string
 		i := strings.IndexAny(data, "\r\n")
 		if i < 0 {

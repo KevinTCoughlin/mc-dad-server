@@ -154,7 +154,7 @@ func TestScreenManager_SendCommand_RealScreen(t *testing.T) {
 	if b, err := start.CombinedOutput(); err != nil {
 		t.Fatalf("starting screen: %v: %s", err, b)
 	}
-	t.Cleanup(func() { _ = exec.Command(bin, "-S", session, "-X", "quit").Run() })
+	t.Cleanup(func() { _ = exec.CommandContext(context.Background(), bin, "-S", session, "-X", "quit").Run() })
 
 	runner := screenOnlyRunner{bin: bin}
 	sm := NewScreenManager(runner, session, "")
