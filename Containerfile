@@ -44,6 +44,9 @@ ARG WORLDEDIT_VERSION=7.4.6
 # Download plugins sequentially with SHA-256 verification where available.
 # GeyserMC/Floodgate hashes come from their builds API; Hangar provides SHA-256
 # via fileInfo; GitHub (Parkour) has no hash so we verify file size instead.
+# fetch_url retries every failure, including HTTP 403. Unauthenticated
+# api.github.com calls from GitHub Actions share a runner address and return
+# 403 once that address is rate limited.
 #
 # NOTE: Geyser/Floodgate snapshot builds may have compatibility issues with
 # certain Paper versions. If AppCDS training fails (plugin crash),
@@ -53,48 +56,54 @@ RUN validate_sha256() { \
         echo "$1" | grep -qE '^[a-f0-9]{64}$' || \
             { echo "Invalid SHA-256 for $2: $1"; exit 1; }; \
     } && \
+    fetch_url() { \
+        curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 \
+            -A "mc-dad-server-container" "$@"; \
+    } && \
     set -e && mkdir -p plugins && \
     # Geyser — metadata and JAR use the same pinned build.
-    GEYSER_META=$(curl -fsSL "https://download.geysermc.org/v2/projects/geyser/versions/${GEYSER_VERSION}/builds/${GEYSER_BUILD}") && \
+    GEYSER_META=$(fetch_url "https://download.geysermc.org/v2/projects/geyser/versions/${GEYSER_VERSION}/builds/${GEYSER_BUILD}") && \
     GEYSER_SHA256=$(echo "$GEYSER_META" | jq -r '.downloads.spigot.sha256') && \
     echo "Downloading Geyser build ${GEYSER_BUILD}" && \
     validate_sha256 "$GEYSER_SHA256" "Geyser" && \
-    curl -fsSL -o plugins/Geyser-Spigot.jar \
+    fetch_url -o plugins/Geyser-Spigot.jar \
       "https://download.geysermc.org/v2/projects/geyser/versions/${GEYSER_VERSION}/builds/${GEYSER_BUILD}/downloads/spigot" && \
     echo "${GEYSER_SHA256}  plugins/Geyser-Spigot.jar" | sha256sum -c - && \
     # Floodgate — metadata and JAR use the same pinned build.
-    FLOODGATE_META=$(curl -fsSL "https://download.geysermc.org/v2/projects/floodgate/versions/${FLOODGATE_VERSION}/builds/${FLOODGATE_BUILD}") && \
+    FLOODGATE_META=$(fetch_url "https://download.geysermc.org/v2/projects/floodgate/versions/${FLOODGATE_VERSION}/builds/${FLOODGATE_BUILD}") && \
     FLOODGATE_SHA256=$(echo "$FLOODGATE_META" | jq -r '.downloads.spigot.sha256') && \
     echo "Downloading Floodgate build ${FLOODGATE_BUILD}" && \
     validate_sha256 "$FLOODGATE_SHA256" "Floodgate" && \
-    curl -fsSL -o plugins/Floodgate-Spigot.jar \
+    fetch_url -o plugins/Floodgate-Spigot.jar \
       "https://download.geysermc.org/v2/projects/floodgate/versions/${FLOODGATE_VERSION}/builds/${FLOODGATE_BUILD}/downloads/spigot" && \
     echo "${FLOODGATE_SHA256}  plugins/Floodgate-Spigot.jar" | sha256sum -c - && \
-    # Parkour — GitHub releases API does not provide SHA-256; verify file size
-    PARKOUR_RELEASE=$(curl -fsSL "https://api.github.com/repos/A5H73Y/Parkour/releases/tags/${PARKOUR_RELEASE_TAG}") && \
+    # Parkour — GitHub releases API does not provide SHA-256; verify file size.
+    # The size comparison is grouped so an earlier failed download is not
+    # reported as an empty size mismatch.
+    PARKOUR_RELEASE=$(fetch_url "https://api.github.com/repos/A5H73Y/Parkour/releases/tags/${PARKOUR_RELEASE_TAG}") && \
     PARKOUR_URL=$(echo "$PARKOUR_RELEASE" | jq -r '[.assets[] | select(.name | endswith(".jar"))][0].browser_download_url') && \
     PARKOUR_EXPECTED_SIZE=$(echo "$PARKOUR_RELEASE" | jq -r '[.assets[] | select(.name | endswith(".jar"))][0].size') && \
     if [ -z "$PARKOUR_URL" ] || [ "$PARKOUR_URL" = "null" ] || \
        [ -z "$PARKOUR_EXPECTED_SIZE" ] || [ "$PARKOUR_EXPECTED_SIZE" = "null" ]; then \
         echo "Failed to resolve Parkour JAR asset from GitHub releases API"; exit 1; \
     fi && \
-    curl -fsSL -o plugins/Parkour.jar "$PARKOUR_URL" && \
+    fetch_url -o plugins/Parkour.jar "$PARKOUR_URL" && \
     PARKOUR_ACTUAL_SIZE=$(stat -c%s plugins/Parkour.jar) && \
-    [ "$PARKOUR_ACTUAL_SIZE" = "$PARKOUR_EXPECTED_SIZE" ] || \
-        { echo "Parkour size mismatch: expected ${PARKOUR_EXPECTED_SIZE}, got ${PARKOUR_ACTUAL_SIZE}"; exit 1; } && \
+    { [ "$PARKOUR_ACTUAL_SIZE" = "$PARKOUR_EXPECTED_SIZE" ] || \
+        { echo "Parkour size mismatch: expected ${PARKOUR_EXPECTED_SIZE}, got ${PARKOUR_ACTUAL_SIZE}"; exit 1; }; } && \
     echo "Parkour SHA-256: $(sha256sum plugins/Parkour.jar)" && \
     # Multiverse-Core — SHA-256 from Hangar API
-    MV_SHA256=$(curl -fsSL "https://hangar.papermc.io/api/v1/projects/Multiverse-Core/versions/${MULTIVERSE_VERSION}" \
+    MV_SHA256=$(fetch_url "https://hangar.papermc.io/api/v1/projects/Multiverse-Core/versions/${MULTIVERSE_VERSION}" \
       | jq -r '.downloads.PAPER.fileInfo.sha256Hash') && \
     validate_sha256 "$MV_SHA256" "Multiverse-Core" && \
-    curl -fsSL -o plugins/Multiverse-Core.jar \
+    fetch_url -o plugins/Multiverse-Core.jar \
       "https://hangar.papermc.io/api/v1/projects/Multiverse-Core/versions/${MULTIVERSE_VERSION}/PAPER/download" && \
     echo "${MV_SHA256}  plugins/Multiverse-Core.jar" | sha256sum -c - && \
     # WorldEdit — SHA-256 from Hangar API
-    WE_SHA256=$(curl -fsSL "https://hangar.papermc.io/api/v1/projects/WorldEdit/versions/${WORLDEDIT_VERSION}" \
+    WE_SHA256=$(fetch_url "https://hangar.papermc.io/api/v1/projects/WorldEdit/versions/${WORLDEDIT_VERSION}" \
       | jq -r '.downloads.PAPER.fileInfo.sha256Hash') && \
     validate_sha256 "$WE_SHA256" "WorldEdit" && \
-    curl -fsSL -o plugins/WorldEdit.jar \
+    fetch_url -o plugins/WorldEdit.jar \
       "https://hangar.papermc.io/api/v1/projects/WorldEdit/versions/${WORLDEDIT_VERSION}/PAPER/download" && \
     echo "${WE_SHA256}  plugins/WorldEdit.jar" | sha256sum -c - && \
     ls -la plugins/*.jar && \
