@@ -95,7 +95,7 @@ func TestResolveCloseIsSafeForScreen(t *testing.T) {
 
 func TestReadRCONPassword(t *testing.T) {
 	dir := t.TempDir()
-	props := "server-port=25565\nrcon.password=hunter2  \nrcon.port=25575\n"
+	props := "server-port=25565\nrcon.password=hunter2\nrcon.port=25575\n"
 	if err := os.WriteFile(filepath.Join(dir, "server.properties"), []byte(props), 0o600); err != nil {
 		t.Fatalf("writing fixture: %v", err)
 	}

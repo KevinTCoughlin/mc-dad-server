@@ -12,7 +12,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/KevinTCoughlin/mc-dad-server/internal/config"
 	"github.com/KevinTCoughlin/mc-dad-server/internal/container"
@@ -149,12 +148,11 @@ func ReadRCONPassword(serverDir string) string {
 	if err != nil {
 		return ""
 	}
-	for line := range strings.SplitSeq(string(data), "\n") {
-		if after, ok := strings.CutPrefix(line, "rcon.password="); ok {
-			return strings.TrimSpace(after)
-		}
-	}
-	return ""
+	// Read as the server reads it. The server stores the file back with its
+	// escapes (a password "a=b" is saved as a\=b), keeps the last of two
+	// rcon.password lines, and keeps trailing spaces in the value.
+	pass, _ := propertyValue(string(data), "rcon.password")
+	return pass
 }
 
 // Config returns a ServerConfig seeded with defaults for the target.
