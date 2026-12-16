@@ -2,6 +2,7 @@ package management
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -31,9 +32,52 @@ func (s *ScreenManager) IsRunning(ctx context.Context) bool {
 	return hasScreenSession(string(out), s.session)
 }
 
-// SendCommand sends a command string to the screen session.
+// ErrInvalidCommand reports a command that cannot be typed into the
+// server's console as given, so it is not sent: one with a control
+// character. A line break would type a second command, and the terminal
+// turns ^C (0x03) into SIGINT, which stops the server.
+var ErrInvalidCommand = errors.New("console command refused")
+
+// SendCommand types a command into the screen session's console and presses
+// Enter.
+//
+// screen does not type the `stuff` argument as given: it reads ^X as a
+// control character, \ooo as an octal byte and $NAME or ${NAME} as one of
+// its own environment variables. So "say hi ^C" sent SIGINT to the server
+// and "say ^Mop Steve" ran a second command. screenStuffEscape makes every
+// byte of cmd reach the console as itself.
 func (s *ScreenManager) SendCommand(ctx context.Context, cmd string) error {
-	return s.runner.Run(ctx, "screen", "-S", s.session, "-p", "0", "-X", "stuff", cmd+"\r")
+	if i := strings.IndexFunc(cmd, isConsoleControl); i >= 0 {
+		return fmt.Errorf("%w: control character %q at byte %d", ErrInvalidCommand, cmd[i], i)
+	}
+	return s.runner.Run(ctx, "screen", "-S", s.session, "-p", "0", "-X", "stuff", screenStuffEscape(cmd)+"\r")
+}
+
+// isConsoleControl reports a C0 control character or DEL: keystrokes that
+// the terminal or the console's line editor acts on.
+func isConsoleControl(r rune) bool {
+	return r < 0x20 || r == 0x7f
+}
+
+// screenStuffEscape escapes the characters screen interprets in a command
+// argument: backslash, caret and dollar. A backslash before each makes
+// screen take it literally.
+func screenStuffEscape(cmd string) string {
+	if !strings.ContainsAny(cmd, `\^$`) {
+		return cmd
+	}
+	var b strings.Builder
+	b.Grow(len(cmd) + 8)
+	for i := 0; i < len(cmd); i++ {
+		switch c := cmd[i]; c {
+		case '\\', '^', '$':
+			b.WriteByte('\\')
+			b.WriteByte(c)
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
 }
 
 // Launch starts the server in a new detached screen session using the
