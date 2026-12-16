@@ -541,32 +541,6 @@ func TestManager_Close_WithoutConnect(t *testing.T) {
 	}
 }
 
-func TestIsConnectionError(t *testing.T) {
-	tests := []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{name: "nil", err: nil, want: false},
-		{name: "EOF", err: io.EOF, want: true},
-		{name: "UnexpectedEOF", err: io.ErrUnexpectedEOF, want: true},
-		{name: "net.OpError", err: &net.OpError{Op: "write", Err: errors.New("broken pipe")}, want: true},
-		{name: "broken pipe text", err: errors.New("write: broken pipe"), want: true},
-		{name: "connection reset text", err: errors.New("read: connection reset by peer"), want: true},
-		{name: "closed conn", err: errors.New("use of closed network connection"), want: true},
-		{name: "not connected", err: errors.New("rcon not connected"), want: true},
-		{name: "other error", err: errors.New("some other error"), want: false},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := isConnectionError(tt.err); got != tt.want {
-				t.Errorf("isConnectionError(%v) = %v, want %v", tt.err, got, tt.want)
-			}
-		})
-	}
-}
-
 var _ management.WorldExporter = (*Manager)(nil)
 
 func TestExportWorldsFromARunningContainer(t *testing.T) {

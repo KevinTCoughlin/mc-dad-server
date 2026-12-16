@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -47,7 +48,20 @@ const (
 	// maxRequestID is the largest request id. Ids stay positive: the server
 	// answers a wrong password with -1. After this the counter wraps to 1.
 	maxRequestID int32 = math.MaxInt32
+
+	// staleProbeWait is how long Command reads from the connection before
+	// it writes, to see whether the server has closed it. The server sends
+	// nothing between replies, so a live connection only times out.
+	staleProbeWait = time.Millisecond
 )
+
+// ErrNotSent reports that Command failed before any byte of the command
+// went out: the client was not connected, the connection was found closed
+// before the write, or the write itself was refused. The server cannot have
+// run the command, so sending it again on a new connection is safe. Any
+// other error from Command after it started writing may follow a command
+// the server ran, and the command must not be sent again.
+var ErrNotSent = errors.New("rcon command not sent")
 
 // ErrInvalidCommand reports a command the server could not run as given,
 // so it is not sent: one with a NUL or a line break, or longer than
@@ -100,7 +114,7 @@ func (r *RCONClient) Connect(ctx context.Context) error {
 
 	// Authenticate.
 	id := r.nextID()
-	if err := r.writePacket(id, packetTypeAuth, r.password); err != nil {
+	if _, err := r.writePacket(id, packetTypeAuth, r.password); err != nil {
 		_ = conn.Close()
 		r.conn = nil
 		return fmt.Errorf("rcon auth write: %w", err)
@@ -170,7 +184,18 @@ func (r *RCONClient) Command(ctx context.Context, cmd string) (string, error) {
 	defer r.mu.Unlock()
 
 	if r.conn == nil {
-		return "", fmt.Errorf("rcon not connected")
+		return "", fmt.Errorf("%w: rcon not connected", ErrNotSent)
+	}
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("%w: %w", ErrNotSent, err)
+	}
+	// A connection the server closed since the last command (a restart, an
+	// idle timeout) is found here, before the command goes out, so the
+	// caller can send it on a new connection. Once the command is written,
+	// a failure is no proof the server did not run it.
+	if err := r.probeLocked(); err != nil {
+		r.closeLocked()
+		return "", fmt.Errorf("%w: connection unusable: %w", ErrNotSent, err)
 	}
 
 	// conn, not r.conn: a failed command sets r.conn to nil before these
@@ -186,8 +211,12 @@ func (r *RCONClient) Command(ctx context.Context, cmd string) (string, error) {
 	defer stop()
 
 	id := r.nextID()
-	if err := r.writePacket(id, packetTypeCommand, cmd); err != nil {
+	if n, err := r.writePacket(id, packetTypeCommand, cmd); err != nil {
 		r.closeLocked()
+		if n == 0 {
+			// The kernel took none of it, so none of it reached the server.
+			return "", fmt.Errorf("%w: rcon command write: %w", ErrNotSent, err)
+		}
 		return "", fmt.Errorf("rcon command write: %w", err)
 	}
 
@@ -225,7 +254,7 @@ func (r *RCONClient) Command(ctx context.Context, cmd string) (string, error) {
 			reply.WriteString(body)
 			if marker == 0 {
 				marker = r.nextID()
-				if err := r.writePacket(marker, packetTypeResponse, ""); err != nil {
+				if _, err := r.writePacket(marker, packetTypeResponse, ""); err != nil {
 					r.closeLocked()
 					return "", fmt.Errorf("rcon command write: %w", err)
 				}
@@ -233,12 +262,30 @@ func (r *RCONClient) Command(ctx context.Context, cmd string) (string, error) {
 		default:
 			// The stream is out of step with the request sequence: a
 			// response for another request is still queued. Every later read
-			// on this connection would inherit the skew, so drop it: the
-			// caller's reconnect path recognises ErrDesynchronized and
-			// starts fresh.
+			// on this connection would inherit the skew, so drop it. The
+			// command went out, so it is not sent again.
 			r.closeLocked()
 			return "", fmt.Errorf("%w: got response ID %d, want %d", ErrDesynchronized, respID, id)
 		}
+	}
+}
+
+// probeLocked reports an error when the connection can no longer carry a
+// command: the server closed or reset it, or sent bytes nobody asked for,
+// which leave the stream out of step. A live, idle connection has nothing
+// to read, and the read only times out. Must be called with r.mu held.
+func (r *RCONClient) probeLocked() error {
+	_ = r.conn.SetReadDeadline(time.Now().Add(staleProbeWait))
+	var b [1]byte
+	n, err := r.conn.Read(b[:])
+	_ = r.conn.SetReadDeadline(time.Time{})
+	switch {
+	case n > 0:
+		return fmt.Errorf("%w: unexpected bytes before the command", ErrDesynchronized)
+	case err == nil, errors.Is(err, os.ErrDeadlineExceeded):
+		return nil
+	default:
+		return err
 	}
 }
 
@@ -281,7 +328,9 @@ func (r *RCONClient) nextID() int32 {
 	}
 }
 
-func (r *RCONClient) writePacket(id, pktType int32, body string) error {
+// writePacket writes one packet and returns how many of its bytes the
+// connection took.
+func (r *RCONClient) writePacket(id, pktType int32, body string) (int, error) {
 	bodyBytes := []byte(body)
 	// Packet layout: 4 (size) + 4 (id) + 4 (type) + body + 2 (null terminators)
 	size := int32(4 + 4 + len(bodyBytes) + 2)
@@ -293,8 +342,7 @@ func (r *RCONClient) writePacket(id, pktType int32, body string) error {
 	buf[12+len(bodyBytes)] = 0
 	buf[13+len(bodyBytes)] = 0
 
-	_, err := r.conn.Write(buf)
-	return err
+	return r.conn.Write(buf)
 }
 
 func (r *RCONClient) readPacket() (id, pktType int32, body string, err error) {

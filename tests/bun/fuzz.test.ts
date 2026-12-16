@@ -1,9 +1,11 @@
-// Seeded fuzzing of the two parsers that read bytes another program wrote:
-// the RCON packet framing and the log parser. Each run uses fixed seeds, so
+// Seeded fuzzing of the two parsers that read bytes another program wrote,
+// the RCON packet framing and the log parser, and of the dashboard's
+// whitelist names, which become an RCON command. Each run uses fixed seeds, so
 // a failure names a seed and reproduces. FUZZ_ITERATIONS scales the runs
 // up for a longer local session.
 
 import { describe, expect, test } from "bun:test";
+import { whitelistCommand } from "../../embedded/bun/runtime/admin";
 import { EventBus } from "../../embedded/bun/runtime/events";
 import { LogParser } from "../../embedded/bun/runtime/log-parser";
 import { RconClient } from "../../embedded/bun/runtime/rcon";
@@ -122,6 +124,52 @@ describe("log parser fuzz", () => {
       // 16x the input. Quadratic would be 256x; allow wide noise.
       expect({ name, ms: tLarge < 1000, ratio: tLarge / tSmall < 64 }).toEqual({ name, ms: true, ratio: true });
     }
+  });
+});
+
+// --- Whitelist names ---
+
+const NAME_PIECES = [
+  ".", "*", "BE_", "Steve", "Cool", " ", "_", "Kid", "42", "@", "@a", "@e[type=item]", "\n", "\r", "\0", "§", "§c",
+  '"', "\\", "é", "\u2028", "\u{1F600}", "\t", "#", "~", "ABCDEFGHIJKLMNOP",
+];
+const FUZZ_PREFIXES = [".", "*", "BE_", "~#", "+@", null];
+
+describe("whitelist name fuzz", () => {
+  test("a name becomes one safe argument of one whitelist command, or nothing", () => {
+    const iterations = 50_000 * SCALE;
+    const r = rng(7);
+    const accepted = { java: 0, bedrock: 0 };
+    for (let i = 0; i < iterations; i++) {
+      const prefix = r.pick(FUZZ_PREFIXES);
+      // Half start with the prefix, so the Bedrock path is reached often.
+      let player = prefix !== null && r.next() < 0.5 ? prefix : "";
+      const parts = r.int(0, 6);
+      for (let p = 0; p < parts; p++) {
+        player += r.next() < 0.85 ? r.pick(NAME_PIECES) : String.fromCharCode(r.int(0, 0xffff));
+      }
+      const mode = r.pick(["add", "remove"] as const);
+      const command = whitelistCommand(mode, player, prefix);
+      if (command === "") continue;
+
+      const java = /^whitelist (add|remove) ([A-Za-z0-9_]{3,16})$/.exec(command);
+      const bedrock = /^fwhitelist (add|remove) (?:"([^"\\]{1,16})"|([^\s"\\]{1,16}))$/.exec(command);
+      const ok =
+        /^[\x20-\x7e]+$/.test(command) &&
+        (java !== null
+          ? java[1] === mode && java[2] === player
+          : bedrock !== null &&
+            bedrock[1] === mode &&
+            prefix !== null &&
+            !(bedrock[2] ?? bedrock[3]).startsWith("@") &&
+            (bedrock[2] ?? bedrock[3]).startsWith(prefix) &&
+            /^[A-Za-z0-9 ]+$/.test((bedrock[2] ?? bedrock[3]).slice(prefix.length)));
+      if (!ok) throw new Error(`iteration ${i}: ${JSON.stringify({ prefix, player, command })}`);
+      accepted[java ? "java" : "bedrock"]++;
+    }
+    // The run reached both kinds of name, not only refusals.
+    expect(accepted.java).toBeGreaterThan(iterations / 1000);
+    expect(accepted.bedrock).toBeGreaterThan(iterations / 1000);
   });
 });
 

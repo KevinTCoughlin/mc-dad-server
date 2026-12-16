@@ -206,6 +206,7 @@ All settings are configurable via environment variables in `bun-scripts/.env`:
 | `MC_ADMIN_PORT` | `8080` | Admin dashboard port |
 | `MC_ADMIN_START_CMD` | _(unset)_ | Optional command used by dashboard "Start" action |
 | `MC_ADMIN_ALLOWED_HOSTS` | _(unset)_ | Comma-separated host names the dashboard answers to, besides IP addresses, `localhost` and `MC_ADMIN_HOST` (a reverse proxy that passes its own `Host` on, a LAN or tailnet name) |
+| `MC_FLOODGATE_PREFIX` | `username-prefix` in `plugins/floodgate/config.yml`, else `.` | Floodgate's prefix for Bedrock names. The dashboard sends a name that starts with it (`.Steve`, `.Cool Kid`) to Floodgate's `fwhitelist`. Set it when the sidecar cannot read the server's Floodgate config, as with a container server whose plugins live in a volume |
 | `WEBHOOK_HOST` | `127.0.0.1` | Webhook bind address |
 | `WEBHOOK_PORT` | `9090` | Webhook port (overrides script-provided value) |
 

@@ -25,7 +25,7 @@ const MC_SERVER_DIR = process.env.MC_SERVER_DIR ?? resolve(SIDECAR_DIR, "..");
 // Create the mc server instance
 const mc = new McServer(RCON_HOST, RCON_PORT, RCON_PASSWORD);
 const stats = new StatsStore(join(SIDECAR_DIR, "admin.sqlite"));
-const admin = new AdminControlPlane(mc, stats);
+const admin = new AdminControlPlane(mc, stats, MC_SERVER_DIR);
 admin.start();
 
 // Expose as global

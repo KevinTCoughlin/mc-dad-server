@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"strings"
 	"sync"
@@ -101,7 +100,12 @@ func (c *Manager) ensureRCON(ctx context.Context) (*RCONClient, error) {
 }
 
 // SendCommand sends a console command to the server via RCON.
-// It reuses a persistent connection and reconnects once on failure.
+//
+// It reuses a persistent connection. When that connection turns out to be
+// closed before the command goes out (ErrNotSent), it reconnects and sends
+// the command once more. It never sends a command again after writing it:
+// the server may have run it (`give`, `tp`, `ban`) and then dropped the
+// connection before it answered, so the error goes to the caller instead.
 func (c *Manager) SendCommand(ctx context.Context, cmd string) error {
 	c.rconMu.Lock()
 	defer c.rconMu.Unlock()
@@ -115,9 +119,9 @@ func (c *Manager) SendCommand(ctx context.Context, cmd string) error {
 	if err == nil {
 		return nil
 	}
-
-	// Reconnect once on connection errors, unless ctx ended the command.
-	if !isConnectionError(err) || ctx.Err() != nil {
+	// A failed command that went out has closed the connection, so the next
+	// SendCommand finds it not connected (ErrNotSent) and dials anew.
+	if !errors.Is(err, ErrNotSent) || ctx.Err() != nil {
 		return err
 	}
 	_ = rc.Close()
@@ -292,29 +296,4 @@ func Exists(ctx context.Context, runner platform.CommandRunner, runtime, name st
 	}
 	err := runner.Run(ctx, runtime, "inspect", "--type", "container", name)
 	return err == nil
-}
-
-// isConnectionError reports whether err looks like a broken, closed, or
-// unusable connection that warrants a reconnect attempt.
-func isConnectionError(err error) bool {
-	if err == nil {
-		return false
-	}
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return true
-	}
-	// A desynchronized stream is not recoverable in place — the client has
-	// already dropped the socket, so reconnecting is the only way forward.
-	if errors.Is(err, ErrDesynchronized) {
-		return true
-	}
-	var opErr *net.OpError
-	if errors.As(err, &opErr) {
-		return true
-	}
-	msg := err.Error()
-	return strings.Contains(msg, "broken pipe") ||
-		strings.Contains(msg, "connection reset") ||
-		strings.Contains(msg, "not connected") ||
-		strings.Contains(msg, "use of closed network connection")
 }

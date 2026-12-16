@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { AdminControlPlane } from "../../embedded/bun/runtime/admin";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { AdminControlPlane, floodgatePrefix, whitelistCommand } from "../../embedded/bun/runtime/admin";
 import { McServer } from "../../embedded/bun/runtime/server";
 import { StatsStore } from "../../embedded/bun/runtime/stats";
 import { fakeRcon, freePort, waitFor, type FakeRcon } from "./helpers";
@@ -16,6 +19,7 @@ beforeEach(async () => {
   process.env.MC_ADMIN_PORT = String(port);
   delete process.env.MC_ADMIN_START_CMD;
   delete process.env.RCON_BLOCKED_COMMANDS;
+  delete process.env.MC_FLOODGATE_PREFIX;
   base = `http://127.0.0.1:${port}`;
 
   mc = new McServer("127.0.0.1", rcon.port, "test-password");
@@ -104,6 +108,120 @@ describe("dashboard actions", () => {
     }
     expect((await action("{not json")).status).toBe(400);
     expect(rcon.commands).toEqual([]);
+  });
+});
+
+describe("Bedrock players on the whitelist", () => {
+  test("a name with Floodgate's prefix goes to fwhitelist", async () => {
+    const cases: Array<[string, string, string]> = [
+      ["add", ".Steve", "fwhitelist add .Steve"],
+      ["remove", ".Steve", "fwhitelist remove .Steve"],
+      // A gamertag with a space, typed as the gamertag or as Floodgate's
+      // Java name, where the space is "_".
+      ["add", ".Cool Kid 42", 'fwhitelist add ".Cool Kid 42"'],
+      ["add", ".Cool_Kid_42", 'fwhitelist add ".Cool Kid 42"'],
+      // 15 characters, the longest classic gamertag: 16 with the prefix.
+      ["add", ".ABCDEFGHIJKLMNO", "fwhitelist add .ABCDEFGHIJKLMNO"],
+      ["add", " .Steve ", "fwhitelist add .Steve"],
+      // Java names are unchanged.
+      ["add", "Alex_2", "whitelist add Alex_2"],
+    ];
+    for (const [mode, player, command] of cases) {
+      expect({ player, ...(await action({ action: "whitelist", mode, player })) }).toEqual({
+        player,
+        status: 200,
+        json: { ok: true, response: `echo:${command}` },
+      });
+    }
+    expect(rcon.commands).toEqual(cases.map(([, , command]) => command));
+  });
+
+  test("anything else after the prefix is refused, not run", async () => {
+    const refused = [
+      ".", "._", ". Steve", ".Steve_", "._Steve", "..Steve", ".@a", ".@e[type=item]", "@a", ".Steve\nstop",
+      ".Steve\rop me", ".Steve\u0000", ".Ste§cve", '.Ste"ve', ".Ste\\ve", ".Stéve", ".Ste\u2028ve",
+      ".ABCDEFGHIJKLMNOP", "Ste ve", "St",
+    ];
+    for (const player of refused) {
+      const { status, json } = await action({ action: "whitelist", mode: "add", player });
+      expect({ player, status, ok: json.ok }).toEqual({ player, status: 400, ok: false });
+    }
+    expect(rcon.commands).toEqual([]);
+  });
+
+  test("the prefix comes from the server's Floodgate config", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mcd-floodgate-"));
+    try {
+      mkdirSync(join(dir, "plugins", "floodgate"), { recursive: true });
+      writeFileSync(join(dir, "plugins", "floodgate", "config.yml"), 'key-file-name: key.pem\nusername-prefix: "*"\nreplace-spaces: true\n');
+      admin.stop();
+      const port = freePort();
+      process.env.MC_ADMIN_PORT = String(port);
+      base = `http://127.0.0.1:${port}`;
+      admin = new AdminControlPlane(mc, new StatsStore(":memory:"), dir);
+      admin.start();
+
+      expect((await action({ action: "whitelist", mode: "add", player: "*Steve" })).json).toEqual({
+        ok: true,
+        response: "echo:fwhitelist add *Steve",
+      });
+      expect((await action({ action: "whitelist", mode: "add", player: ".Steve" })).status).toBe(400);
+      expect(rcon.commands).toEqual(["fwhitelist add *Steve"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("floodgatePrefix", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+  function serverWith(config: string | null): string {
+    const dir = mkdtempSync(join(tmpdir(), "mcd-floodgate-"));
+    dirs.push(dir);
+    if (config !== null) {
+      mkdirSync(join(dir, "plugins", "floodgate"), { recursive: true });
+      writeFileSync(join(dir, "plugins", "floodgate", "config.yml"), config);
+    }
+    return dir;
+  }
+
+  test.each([
+    ["no Floodgate config", null, "."],
+    ["the shipped default", '# Floodgate prepends a prefix\nusername-prefix: "."\n', "."],
+    ["double quotes", 'username-prefix: "*"\n', "*"],
+    ["single quotes", "username-prefix: 'BE_'\n", "BE_"],
+    ["plain, with a comment", "username-prefix: ~ # Bedrock\n", "~"],
+    ["CRLF lines", 'debug: false\r\nusername-prefix: "+"\r\n', "+"],
+    ["only the top-level key", '  username-prefix: "*"\nusername-prefix: "#"\n', "#"],
+    // Floodgate replaces a prefix of 16 or more characters with ".".
+    ["16 characters", 'username-prefix: "ABCDEFGHIJKLMNOP"\n', "."],
+    // No prefix: a Bedrock name looks like a Java one.
+    ["empty", 'username-prefix: ""\n', null],
+    // Not safe in a command: a selector, a space, a quote, a backslash,
+    // a section sign, a line break.
+    ["a selector", 'username-prefix: "@"\n', null],
+    ["a space", 'username-prefix: "B "\n', null],
+    ["a quote", "username-prefix: '\"'\n", null],
+    ["a backslash", "username-prefix: '\\'\n", null],
+    ["a section sign", 'username-prefix: "§"\n', null],
+  ])("%s", (_name, config, want) => {
+    expect(floodgatePrefix(serverWith(config), {})).toBe(want);
+  });
+
+  test("MC_FLOODGATE_PREFIX wins over the config; an empty one does not", () => {
+    const dir = serverWith('username-prefix: "*"\n');
+    expect(floodgatePrefix(dir, { MC_FLOODGATE_PREFIX: "+" })).toBe("+");
+    expect(floodgatePrefix(dir, { MC_FLOODGATE_PREFIX: "  " })).toBe("*");
+    expect(floodgatePrefix("", { MC_FLOODGATE_PREFIX: "@" })).toBe(null);
+    expect(floodgatePrefix("", {})).toBe(".");
+  });
+
+  test("with no usable prefix only Java names are whitelisted", () => {
+    expect(whitelistCommand("add", ".Steve", null)).toBe("");
+    expect(whitelistCommand("add", "Steve", null)).toBe("whitelist add Steve");
   });
 });
 
