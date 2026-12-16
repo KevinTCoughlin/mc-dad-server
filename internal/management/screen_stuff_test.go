@@ -31,22 +31,100 @@ var screenStuffCases = []string{
 	`tellraw @a ["",{"text":"x\ny"}]`,
 }
 
+// screenRunner is a mock whose `screen -v` reports version.
+func screenRunner(version string) *platform.MockRunner {
+	mock := platform.NewMockRunner()
+	mock.OutputMap["screen [-v]"] = []byte(version)
+	return mock
+}
+
+const screen5 = "Screen version 5.0.3 (build on 2026-11-27 00:00:00) \n"
+
+// lastStuff returns the argument of the last `screen ... stuff` run.
+func lastStuff(t *testing.T, mock *platform.MockRunner) string {
+	t.Helper()
+	c := mock.Commands[len(mock.Commands)-1]
+	if c.Name != "screen" || len(c.Args) < 2 || c.Args[len(c.Args)-2] != "stuff" {
+		t.Fatalf("last command = %v, want screen ... stuff", c)
+	}
+	return c.Args[len(c.Args)-1]
+}
+
 func TestScreenManager_SendCommand_Escapes(t *testing.T) {
+	for _, version := range []string{screen5, "Screen version 4.09.01 (GNU) 20-Aug-23\n"} {
+		for _, cmd := range screenStuffCases {
+			mock := screenRunner(version)
+			sm := NewScreenManager(mock, "minecraft", "")
+			if err := sm.SendCommand(context.Background(), cmd); err != nil {
+				t.Fatalf("SendCommand(%q): %v", cmd, err)
+			}
+			arg := lastStuff(t, mock)
+			got, err := screenStuffModel(arg)
+			if err != nil {
+				t.Fatalf("SendCommand(%q) sent %q: %v", cmd, arg, err)
+			}
+			if got != cmd+"\r" {
+				t.Errorf("SendCommand(%q): screen would type %q", cmd, got)
+			}
+		}
+	}
+}
+
+// screen 4.00, which macOS ships, types the argument as given. It prints
+// its version as an error and exits 1.
+func TestScreenManager_SendCommand_Screen400IsLiteral(t *testing.T) {
+	mock := platform.NewMockRunner()
+	mock.ErrorMap["screen [-v]"] = errors.New("screen [-v]: exit status 1: Screen version 4.00.03 (FAU) 23-Oct-06\n")
+	sm := NewScreenManager(mock, "minecraft", "")
 	for _, cmd := range screenStuffCases {
-		mock := platform.NewMockRunner()
-		sm := NewScreenManager(mock, "minecraft", "")
 		if err := sm.SendCommand(context.Background(), cmd); err != nil {
 			t.Fatalf("SendCommand(%q): %v", cmd, err)
 		}
-		arg := mock.Commands[0].Args[len(mock.Commands[0].Args)-1]
-		got, err := screenStuffModel(arg)
-		if err != nil {
-			t.Fatalf("SendCommand(%q) sent %q: %v", cmd, arg, err)
-		}
-		if got != cmd+"\r" {
-			t.Errorf("SendCommand(%q): screen would type %q", cmd, got)
+		if got := lastStuff(t, mock); got != cmd+"\r" {
+			t.Errorf("SendCommand(%q) sent %q", cmd, got)
 		}
 	}
+	if n := countCommands(mock, "-v"); n != 1 {
+		t.Errorf("screen -v ran %d times, want once", n)
+	}
+}
+
+// A screen whose handling is not known gets only commands it can't change.
+func TestScreenManager_SendCommand_UnknownScreenRefusesSpecials(t *testing.T) {
+	for _, version := range []string{"Screen version 4.06.02 (GNU) 23-Oct-17\n", "", "something else"} {
+		mock := screenRunner(version)
+		sm := NewScreenManager(mock, "minecraft", "")
+		for _, cmd := range screenStuffCases {
+			err := sm.SendCommand(context.Background(), cmd)
+			if strings.ContainsAny(cmd, screenSpecial) {
+				if !errors.Is(err, ErrInvalidCommand) {
+					t.Errorf("%q: SendCommand(%q) = %v, want ErrInvalidCommand", version, cmd, err)
+				}
+				continue
+			}
+			if err != nil {
+				t.Errorf("%q: SendCommand(%q): %v", version, cmd, err)
+			} else if got := lastStuff(t, mock); got != cmd+"\r" {
+				t.Errorf("%q: SendCommand(%q) sent %q", version, cmd, got)
+			}
+		}
+		if countCommands(mock, "stuff") != 1 {
+			t.Errorf("%q: sent %v", version, mock.Commands)
+		}
+	}
+}
+
+func countCommands(mock *platform.MockRunner, arg string) int {
+	n := 0
+	for _, c := range mock.Commands {
+		for _, a := range c.Args {
+			if a == arg {
+				n++
+				break
+			}
+		}
+	}
+	return n
 }
 
 func TestScreenManager_SendCommand_RefusesControlCharacters(t *testing.T) {
@@ -94,7 +172,7 @@ func FuzzScreenStuffEscape(f *testing.F) {
 		f.Add(c)
 	}
 	f.Fuzz(func(t *testing.T, cmd string) {
-		mock := platform.NewMockRunner()
+		mock := screenRunner(screen5)
 		sm := NewScreenManager(mock, "minecraft", "")
 		err := sm.SendCommand(context.Background(), cmd)
 		if strings.IndexFunc(cmd, isConsoleControl) >= 0 {
@@ -106,8 +184,7 @@ func FuzzScreenStuffEscape(f *testing.F) {
 		if err != nil {
 			t.Fatalf("SendCommand(%q): %v", cmd, err)
 		}
-		args := mock.Commands[0].Args
-		arg := args[len(args)-1]
+		arg := lastStuff(t, mock)
 		got, err := screenStuffModel(arg)
 		if err != nil {
 			t.Fatalf("SendCommand(%q) sent %q: %v", cmd, arg, err)
@@ -156,7 +233,7 @@ func TestScreenManager_SendCommand_RealScreen(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = exec.CommandContext(context.Background(), bin, "-S", session, "-X", "quit").Run() })
 
-	runner := screenOnlyRunner{bin: bin}
+	runner := &screenOnlyRunner{bin: bin}
 	sm := NewScreenManager(runner, session, "")
 	var want strings.Builder
 	// Wait until the recorder is listening: stty raw must run first.
@@ -175,7 +252,12 @@ func TestScreenManager_SendCommand_RealScreen(t *testing.T) {
 		if strings.IndexFunc(cmd, isConsoleControl) >= 0 {
 			continue
 		}
-		if err := sm.SendCommand(ctx, cmd); err != nil {
+		err := sm.SendCommand(ctx, cmd)
+		if errors.Is(err, ErrInvalidCommand) && strings.ContainsAny(cmd, screenSpecial) {
+			t.Logf("this screen is refused %q", cmd)
+			continue
+		}
+		if err != nil {
 			t.Fatalf("SendCommand(%q): %v", cmd, err)
 		}
 		want.WriteString(cmd + "\r")
@@ -198,7 +280,18 @@ type screenOnlyRunner struct {
 	bin string
 }
 
-func (r screenOnlyRunner) Run(ctx context.Context, name string, args ...string) error {
+func (r *screenOnlyRunner) RunWithOutput(ctx context.Context, name string, args ...string) ([]byte, error) {
+	if name != "screen" {
+		return nil, errors.New("unexpected command " + name)
+	}
+	b, err := exec.CommandContext(ctx, r.bin, args...).CombinedOutput()
+	if err != nil {
+		return nil, errors.New(err.Error() + ": " + string(b))
+	}
+	return b, nil
+}
+
+func (r *screenOnlyRunner) Run(ctx context.Context, name string, args ...string) error {
 	if name != "screen" {
 		return errors.New("unexpected command " + name)
 	}
