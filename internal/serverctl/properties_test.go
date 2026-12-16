@@ -7,36 +7,40 @@ import (
 	"testing"
 )
 
+// rconPasswordCases are server.properties files as the server writes and
+// reads them. Each want is what java.util.Properties.load returns for the
+// file (checked against Java 25). start.sh reads the same files in
+// startsh_test.go.
+var rconPasswordCases = []struct {
+	name, props, want string
+}{
+	{"plain", "rcon.password=hunter2\n", "hunter2"},
+	{"crlf", "rcon.password=hunter2\r\n", "hunter2"},
+	// What Properties.store writes for " p@ss=w:rd#1!\é ".
+	{"stored escapes", "#Minecraft server properties\nrcon.password=\\ p@ss\\=w\\:rd\\#1\\!\\\\é \n", " p@ss=w:rd#1!\\é "},
+	{"backslash written by entrypoint.sh", `rcon.password=a\\b` + "\n", `a\b`},
+	{"unicode escape", `rcon.password=caf\u00e9` + "\n", "café"},
+	{"surrogate pair", `rcon.password=\uD83D\uDE00` + "\n", "😀"},
+	{"trailing spaces are kept", "rcon.password=hunter2  \n", "hunter2  "},
+	{"last line wins", "rcon.password=old\nrcon.password=new\n", "new"},
+	{"spaces around the separator", "rcon.password = hunter2\n", "hunter2"},
+	{"colon separator", "rcon.password:hunter2\n", "hunter2"},
+	{"whitespace separator", "rcon.password hunter2\n", "hunter2"},
+	{"indented", "   rcon.password=hunter2\n", "hunter2"},
+	{"continued line", "rcon.password=hun\\\n    ter2\n", "hunter2"},
+	{"comment", "#rcon.password=nope\n!rcon.password=nope\nrcon.password=yes\n", "yes"},
+	{"comment after a lone backslash", "rcon.password=yes\n\\\n#rcon.password=nope\n", "yes"},
+	{"escaped key", `rcon\.password=hunter2` + "\n", "hunter2"},
+	{"another key with the prefix", "rcon.password.old=x\nrcon.password=hunter2\n", "hunter2"},
+	{"empty", "rcon.password=\n", ""},
+	{"malformed unicode escape", `rcon.password=\u00zz` + "\n", ""},
+}
+
 // TestReadRCONPasswordAsTheServerReadsIt covers server.properties as the
-// server writes and reads it. Each want is what java.util.Properties.load
-// returns for the file (checked against Java 25).
+// server writes and reads it.
 func TestReadRCONPasswordAsTheServerReadsIt(t *testing.T) {
-	tests := []struct {
-		name, props, want string
-	}{
-		{"plain", "rcon.password=hunter2\n", "hunter2"},
-		{"crlf", "rcon.password=hunter2\r\n", "hunter2"},
-		// What Properties.store writes for " p@ss=w:rd#1!\é ".
-		{"stored escapes", "#Minecraft server properties\nrcon.password=\\ p@ss\\=w\\:rd\\#1\\!\\\\é \n", " p@ss=w:rd#1!\\é "},
-		{"backslash written by entrypoint.sh", `rcon.password=a\\b` + "\n", `a\b`},
-		{"unicode escape", `rcon.password=café` + "\n", "café"},
-		{"surrogate pair", `rcon.password=😀` + "\n", "😀"},
-		{"trailing spaces are kept", "rcon.password=hunter2  \n", "hunter2  "},
-		{"last line wins", "rcon.password=old\nrcon.password=new\n", "new"},
-		{"spaces around the separator", "rcon.password = hunter2\n", "hunter2"},
-		{"colon separator", "rcon.password:hunter2\n", "hunter2"},
-		{"whitespace separator", "rcon.password hunter2\n", "hunter2"},
-		{"indented", "   rcon.password=hunter2\n", "hunter2"},
-		{"continued line", "rcon.password=hun\\\n    ter2\n", "hunter2"},
-		{"comment", "#rcon.password=nope\n!rcon.password=nope\nrcon.password=yes\n", "yes"},
-		{"comment after a lone backslash", "rcon.password=yes\n\\\n#rcon.password=nope\n", "yes"},
-		{"escaped key", `rcon\.password=hunter2` + "\n", "hunter2"},
-		{"another key with the prefix", "rcon.password.old=x\nrcon.password=hunter2\n", "hunter2"},
-		{"empty", "rcon.password=\n", ""},
-		{"malformed unicode escape", `rcon.password=\u00zz` + "\n", ""},
-	}
 	t.Setenv("RCON_PASSWORD", "")
-	for _, tt := range tests {
+	for _, tt := range rconPasswordCases {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
 			if err := os.WriteFile(filepath.Join(dir, "server.properties"), []byte(tt.props), 0o600); err != nil {

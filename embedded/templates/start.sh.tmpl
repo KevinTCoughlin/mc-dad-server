@@ -63,14 +63,146 @@ else
 fi
 
 {{if .EnableBun}}
+# server_property FILE KEY prints the value of KEY in FILE, read the way the
+# server reads server.properties with java.util.Properties.load, and prints
+# nothing when KEY is absent or FILE cannot be read. The server stores the
+# file back escaped, so a password holding \ = : # or ! is saved as \\ \= \:
+# \# \!. Comment lines start with # or !; leading whitespace is skipped; the
+# key ends at the first unescaped =, : or whitespace; a line ending in an
+# odd number of backslashes continues on the next; \t \n \r \f and \uXXXX
+# are decoded and a backslash before any other character is dropped;
+# trailing whitespace is part of the value; and the last line for a key
+# wins. A malformed \uXXXX makes the server refuse the whole file, so it
+# gives no value here either. It matches propertyValue in
+# internal/serverctl/properties.go, which the tests compare it against.
+#
+# Plain POSIX awk, so it runs on macOS too. LC_ALL=C makes every awk work in
+# bytes. The key arrives through the environment because awk -v would
+# decode backslashes in it, and the value is only ever printed, never
+# evaluated.
+server_property() {
+    LC_ALL=C MC_PROPERTY_KEY="$2" awk '
+    function ws(c) { return c == " " || c == "\t" || c == "\f" }
+    function hex4(h,   i, d, r) {
+        r = 0
+        for (i = 1; i <= 4; i++) {
+            d = index("0123456789abcdef", tolower(substr(h, i, 1)))
+            if (d == 0) return -1
+            r = r * 16 + d - 1
+        }
+        return r
+    }
+    function utf8(r) {
+        if (r >= 55296 && r <= 57343) r = 65533  # a lone surrogate
+        if (r < 128) return sprintf("%c", r)
+        if (r < 2048) return sprintf("%c%c", 192 + int(r / 64), 128 + r % 64)
+        if (r < 65536) return sprintf("%c%c%c", 224 + int(r / 4096), 128 + int(r / 64) % 64, 128 + r % 64)
+        return sprintf("%c%c%c%c", 240 + int(r / 262144), 128 + int(r / 4096) % 64, 128 + int(r / 64) % 64, 128 + r % 64)
+    }
+    function unescape(s,   out, n, i, c, r, lo) {
+        if (index(s, "\\") == 0) return s
+        out = ""
+        n = length(s)
+        for (i = 1; i <= n; i++) {
+            c = substr(s, i, 1)
+            if (c != "\\") { out = out c; continue }
+            if (++i > n) break  # a lone backslash at the end is dropped
+            c = substr(s, i, 1)
+            if (c == "u") {
+                r = i + 4 <= n ? hex4(substr(s, i + 1, 4)) : -1
+                if (r < 0) { bad = 1; return "" }
+                i += 4
+                # Two escapes in a row may be a UTF-16 surrogate pair.
+                if (r >= 55296 && r < 56320 && i + 6 <= n && substr(s, i + 1, 2) == "\\u") {
+                    lo = hex4(substr(s, i + 3, 4))
+                    if (lo >= 56320 && lo <= 57343) {
+                        r = 65536 + (r - 55296) * 1024 + lo - 56320
+                        i += 6
+                    }
+                }
+                out = out utf8(r)
+            } else if (c == "t") out = out "\t"
+            else if (c == "n") out = out "\n"
+            else if (c == "r") out = out "\r"
+            else if (c == "f") out = out "\f"
+            else out = out c
+        }
+        return out
+    }
+    function property(line,   n, i, c, esc, klen, vstart, sep, k) {
+        n = length(line)
+        klen = n
+        vstart = n + 1
+        sep = 0
+        esc = 0
+        for (i = 1; i <= n; i++) {
+            c = substr(line, i, 1)
+            if (!esc && (c == "=" || c == ":")) { klen = i - 1; vstart = i + 1; sep = 1; break }
+            if (!esc && ws(c)) { klen = i - 1; vstart = i + 1; break }
+            esc = (c == "\\" && !esc)
+        }
+        for (; vstart <= n; vstart++) {
+            c = substr(line, vstart, 1)
+            if (!ws(c)) {
+                if (sep || (c != "=" && c != ":")) break
+                sep = 1
+            }
+        }
+        k = unescape(substr(line, 1, klen))
+        if (k == key) { value = unescape(substr(line, vstart)); found = 1 }
+        else unescape(substr(line, vstart))  # still refuse a bad \u
+    }
+    function natural(line,   n, c, b) {
+        while (line != "" && ws(substr(line, 1, 1))) line = substr(line, 2)
+        c = substr(line, 1, 1)
+        # A comment only starts a logical line, even after a lone backslash.
+        if (cur == "" && (c == "#" || c == "!")) { more = 0; return }
+        if (line == "" && (!more || cur == "")) { more = 0; return }
+        # An odd run of trailing backslashes escapes the line break.
+        n = length(line)
+        b = 0
+        while (b < n && substr(line, n - b, 1) == "\\") b++
+        if (b % 2 == 1) { cur = cur substr(line, 1, n - 1); more = 1; return }
+        property(cur line)
+        cur = ""
+        more = 0
+    }
+    BEGIN { key = ENVIRON["MC_PROPERTY_KEY"]; cur = ""; more = 0 }
+    {
+        # CR, LF and CRLF all end a line.
+        line = $0
+        if (substr(line, length(line)) == "\r") line = substr(line, 1, length(line) - 1)
+        while ((i = index(line, "\r")) > 0) {
+            natural(substr(line, 1, i - 1))
+            line = substr(line, i + 1)
+        }
+        natural(line)
+    }
+    END {
+        if (more && cur != "") property(cur)  # cut short by the end of the file
+        if (found && !bad) printf "%s", value
+    }
+    ' "$1" 2>/dev/null || :
+}
+
+# rcon_password sets RCON_PASS to the RCON password in server.properties.
+rcon_password() {
+    # Work on the password as bytes. In a UTF-8 locale, bash 5.3 corrupts
+    # its memory and aborts removing the dot below from a value with an
+    # invalid byte sequence before a backslash.
+    local LC_ALL=C
+    # The dot keeps any trailing newline in the password, which command
+    # substitution would otherwise strip.
+    RCON_PASS="$(server_property server.properties rcon.password; printf .)"
+    RCON_PASS="${RCON_PASS%.}"
+}
+
 # Bun scripting sidecar
 BUN_DIR="$SCRIPT_DIR/bun-scripts"
 if [[ -d "$BUN_DIR" ]]; then
     echo "Starting Bun scripting sidecar..."
-    # Extract RCON password at runtime — never written to disk. A
-    # server.properties saved with CRLF line endings would leave a carriage
-    # return on the end of the password, and the server would refuse it.
-    RCON_PASS="$(sed -n 's/^rcon\.password=//p' server.properties 2>/dev/null | tr -d '\r' || echo "")"
+    # Read the RCON password at runtime; it is never written to disk.
+    rcon_password
     (
         # 512 MB virtual memory. Not every platform can set this limit (macOS
         # may refuse), and that must not stop the sidecar from starting.
