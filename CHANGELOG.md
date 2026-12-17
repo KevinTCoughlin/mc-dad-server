@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Geyser 2.12.2 build 1342. The Floodgate pin stays at 2.2.5 build 141, the 26.3 release. Floodgate 2.2.5 build 143 is the 26.4 update.
 - `start.sh` reads the RCON password it gives the Bun sidecar the way the server reads `server.properties`. It took the text after `rcon.password=` on every matching line, so a password with `\ = : # !` (which the server saves escaped) or a `\uXXXX` escape came out wrong, as did `rcon.password = x`, `rcon.password:x`, an indented or continued line and a file with CR line breaks, and two `rcon.password` lines were joined into one password where the server uses the last. It now uses a POSIX awk parser that the tests compare with the CLI's reader under sh, dash, bash and busybox and with gawk, mawk and busybox awk. Run `install` again to rewrite `start.sh`.
 - Geyser 2.12.2 build 1338. Floodgate stays at 2.2.5 build 141.
 - Container image builds retry a plugin download when the upstream answers 403. GitHub Actions shares runner addresses, and an unauthenticated call to the GitHub releases API (used to find the pinned Parkour jar) returns 403 once that address is rate limited. A failed download is no longer reported as an empty Parkour size mismatch.

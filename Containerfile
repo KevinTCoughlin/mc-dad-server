@@ -31,10 +31,10 @@ WORKDIR /minecraft
 
 # Plugin pins also invalidate the download layer when upstream releases change.
 ARG GEYSER_VERSION=2.12.2
-# Build 1338, channel default. Spigot SHA-256 verified against
+# Build 1342, channel default. Spigot SHA-256 verified against
 # https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest
-# (2.12.2 build 1338) on 16 December 2026: d9fc8d9a4af0e06727bead3e86cead1c4f9375e5ddfa022008e1bce2e0a55b5b
-ARG GEYSER_BUILD=1338
+# (2.12.2 build 1342) on 17 December 2026: b1344de7ba0e01519e203f0172c4e3550b171a3e1bbf57199532c2394d70f156
+ARG GEYSER_BUILD=1342
 ARG FLOODGATE_VERSION=2.2.5
 ARG FLOODGATE_BUILD=141
 ARG PARKOUR_RELEASE_TAG=Parkour-7.2.8-RELEASE.136
