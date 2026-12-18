@@ -69,11 +69,12 @@ release:
     goreleaser release --snapshot --clean
 
 # Install dev tools (golangci-lint, gofumpt, goreleaser)
-# golangci-lint is pinned to the version CI runs, and built with this repo's
-# toolchain: a golangci-lint built by an older Go refuses to load a config
-# targeting a newer one.
+# golangci-lint is pinned to the commit CI builds, and built with this repo's
+# toolchain. v2.16.0 (golang.org/x/tools v0.53.0) cannot read Go 1.28rc1
+# export data. a6dc024 is main after the bump to x/tools v0.54.0, which can;
+# no release contains that bump yet.
 tools:
-    GOTOOLCHAIN=$(go version | cut -d' ' -f3) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+    GOTOOLCHAIN=$(go version | cut -d' ' -f3) go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@a6dc024d78db02da42e6ded2fe2ec910e88322c4
     go install mvdan.cc/gofumpt@latest
     go install github.com/goreleaser/goreleaser/v2@latest
 

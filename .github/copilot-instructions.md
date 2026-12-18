@@ -79,7 +79,7 @@ gofumpt -w .
 
 ## Code Style
 
-- Go 1.27, formatted with gofumpt.
+- Go 1.28rc1, formatted with gofumpt.
 - Keep helpers minimal and explicit.
 - Prefer explicit parameters over closures that capture shared state.
 - Only add comments when the logic is not self-evident.

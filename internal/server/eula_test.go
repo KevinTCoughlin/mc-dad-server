@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,6 +44,28 @@ func TestEnsureEULARefusesWithoutAgreement(t *testing.T) {
 	}
 	if string(body) != "eula=false\n" {
 		t.Fatalf("declined eula was rewritten: %q", body)
+	}
+}
+
+func TestEnsureEULAReportsUnreadableFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "eula.txt")
+	// Longer than bufio.Scanner's default token, and no newline, so Scan stops
+	// with an error instead of a declined EULA.
+	body := bytes.Repeat([]byte("eula=true "), 8000)
+	if err := os.WriteFile(path, body, 0o644); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	err := EnsureEULA(dir, true)
+	if err == nil || !strings.Contains(err.Error(), "could not read") {
+		t.Fatalf("error = %v", err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading eula: %v", err)
+	}
+	if !bytes.Equal(got, body) {
+		t.Fatal("unreadable eula.txt was rewritten")
 	}
 }
 
