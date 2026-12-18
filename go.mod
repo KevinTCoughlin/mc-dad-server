@@ -1,8 +1,8 @@
 module github.com/KevinTCoughlin/mc-dad-server
 
-go 1.27.0
+go 1.28
 
-toolchain go1.27.5
+toolchain go1.28rc1
 
 require (
 	github.com/alecthomas/kong v1.17.0

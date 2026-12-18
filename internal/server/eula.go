@@ -21,10 +21,15 @@ func AcceptEULA(serverDir string) error {
 // EnsureEULA checks eula.txt. When the EULA is already accepted it returns
 // nil. When accept is false and the file does not agree, it returns an error
 // that names the EULA and the flag that records agreement. When accept is
-// true it writes eula=true atomically.
+// true it writes eula=true atomically. A scan error is returned, so a file
+// that could not be read is not treated as declined and rewritten.
 func EnsureEULA(serverDir string, accept bool) error {
 	path := filepath.Join(serverDir, "eula.txt")
-	if eulaAccepted(path) {
+	accepted, err := eulaAccepted(path)
+	if err != nil {
+		return err
+	}
+	if accepted {
 		return nil
 	}
 	if !accept {
@@ -37,10 +42,10 @@ func EnsureEULA(serverDir string, accept bool) error {
 	return nil
 }
 
-func eulaAccepted(path string) bool {
+func eulaAccepted(path string) (bool, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return false
+		return false, nil
 	}
 	defer func() { _ = f.Close() }()
 
@@ -55,8 +60,11 @@ func eulaAccepted(path string) bool {
 			continue
 		}
 		if strings.EqualFold(strings.TrimSpace(key), "eula") && strings.EqualFold(strings.TrimSpace(value), "true") {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	if err := scanner.Err(); err != nil {
+		return false, fmt.Errorf("could not read %s: %w", path, err)
+	}
+	return false, nil
 }
