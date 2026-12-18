@@ -232,6 +232,8 @@ systemctl --user start minecraft
 
 See `compose.yml` for volume mounts, port mappings, and security hardening (cap_drop, no-new-privileges, memory limits). `mc-dad-server setup-container` and `mc-dad-server generate-compose` default `--memory` to `auto`: the container limit is sized from host RAM with the same headroom and clamps as `install`, and `MEMORY` is `75%` so the JVM heap tracks that limit. `--memory 4G` keeps a fixed heap and sets the container limit to `5G`. The checked-in `compose.yml` still defaults to a `2G` heap and a `3g` limit.
 
+To check heap sizing with a local image, run `bash tests/container_memory_test.sh IMAGE` with Podman, or set `CONTAINER_RUNTIME=docker`. On hosts with at least 16 GiB of RAM, add `--full` to include the 6 GiB and 12 GiB limits. The test reads the JVM's initial and maximum heap sizes without starting Minecraft. A 512 MiB container gives the JVM a 384 MiB heap at 75%. This check alone cannot establish whether Paper will boot on that budget.
+
 ### macOS: Apple `container`
 
 On Apple silicon Macs, [Apple's `container` CLI](https://github.com/apple/container) is a first-class runtime. Each container runs in its own lightweight VM, so you don't need Podman Machine or Docker Desktop. The image builds natively for `linux/arm64`.
