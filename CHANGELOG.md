@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Geyser 2.12.2 build 1344. The Floodgate pin stays at 2.2.5 build 141, the 26.3 release. Floodgate 2.2.5 build 143 is the 26.4 update.
 - Geyser 2.12.2 build 1343. The Floodgate pin stays at 2.2.5 build 141, the 26.3 release. Floodgate 2.2.5 build 143 is the 26.4 update.
 - Go toolchain go1.28rc1.
 - A `eula.txt` that cannot be read is reported as a read error. It is no longer treated as a declined EULA and rewritten.
