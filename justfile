@@ -30,8 +30,8 @@ vuln:
     go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
     govulncheck ./...
 
-# Run all checks (fmt + vet + lint + test)
-check: fmt vet lint test
+# Run all checks (fmt + vet + lint + test + Bun sidecar)
+check: fmt vet lint test check-bun lint-bun test-bun
 
 # Build the binary
 build:
@@ -191,6 +191,18 @@ container-status:
       exit
     fi
     systemctl --user status minecraft
+
+# Install Bun sidecar type declarations used by bun check
+bun-deps:
+    bun install --frozen-lockfile
+
+# Typecheck the Bun sidecar runtime, scripts, and tests
+check-bun: bun-deps
+    bun check
+
+# Lint the Bun sidecar runtime, scripts, and tests
+lint-bun:
+    bun lint embedded/bun tests/bun
 
 # Run the Bun sidecar tests (needs bun; they use fake servers on 127.0.0.1)
 test-bun:

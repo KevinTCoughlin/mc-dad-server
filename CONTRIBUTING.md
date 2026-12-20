@@ -18,6 +18,7 @@ Click **Code → Codespaces → New codespace** on the repo page. The dev contai
 | [Kotlin](https://kotlinlang.org/docs/command-line.html) | latest | Plugin development |
 | [golangci-lint](https://golangci-lint.run/welcome/install/) | latest | Go linter |
 | [gofumpt](https://github.com/mvdan/gofumpt) | latest | Go formatter |
+| [Bun](https://bun.sh) | 1.5.0 | Scripting sidecar tests, typecheck, and lint |
 
 ### Setup
 
@@ -37,7 +38,10 @@ just lint    # run golangci-lint
 just fmt     # format code with gofumpt
 just vet     # run go vet
 just vuln    # run govulncheck (needs network)
-just check   # fmt + vet + lint + test (run before submitting)
+just check   # fmt + vet + lint + test + Bun sidecar checks (run before submitting)
+just check-bun  # typecheck the Bun sidecar
+just lint-bun   # lint the Bun sidecar
+just test-bun   # run the Bun sidecar tests
 just clean   # remove build artifacts
 
 # Container development (CONTAINER_ENGINE=podman|docker|container; default: container on macOS, podman elsewhere)
@@ -86,7 +90,7 @@ quadlet/               Systemd Quadlet unit for rootless Podman
 3. Run `just check` to verify formatting, linting, and tests pass.
 4. Open a pull request against `main`.
 
-CI runs checks (lint, including staticcheck, plus tidy, vet, and govulncheck), tests (Ubuntu on every PR; macOS/Windows on push to main), build verification (goreleaser snapshot), hadolint (Containerfile), and shellcheck (entrypoint.sh) automatically. CodeQL and OpenSSF Scorecard run on their own workflows.
+CI runs checks (lint, including staticcheck, plus tidy, vet, and govulncheck), tests (Ubuntu on every PR, including Bun sidecar typecheck, lint, and tests; macOS/Windows on push to main), build verification (goreleaser snapshot), hadolint (Containerfile), and shellcheck (entrypoint.sh) automatically. CodeQL and OpenSSF Scorecard run on their own workflows.
 
 ## Style Guide
 

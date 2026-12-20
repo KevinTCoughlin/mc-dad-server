@@ -43,6 +43,9 @@ jobs:
               - 'internal/configs/**'
               - 'embedded/**'
               - 'tests/bun/**'
+              - 'package.json'
+              - 'bun.lock'
+              - 'tsconfig.json'
             container:
               - 'Containerfile'
               - 'entrypoint.sh'
@@ -110,6 +113,12 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.5.0"
+      - name: Install Bun sidecar types
+        run: bun install --frozen-lockfile
+      - name: Typecheck the Bun sidecar
+        run: bun check
+      - name: Lint the Bun sidecar
+        run: bun lint embedded/bun tests/bun
       - name: Test the Bun sidecar
         run: bun test tests/bun
 

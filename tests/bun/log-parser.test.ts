@@ -14,7 +14,7 @@ function parse(line: string): Array<Record<string, unknown>> {
   const seen: Array<Record<string, unknown>> = [];
   for (const event of EVENTS) {
     bus.on(event, (e) => {
-      const { timestamp: _, ...rest } = e as Record<string, unknown>;
+      const { timestamp: _, ...rest } = e;
       seen.push({ event, ...rest });
     });
   }
