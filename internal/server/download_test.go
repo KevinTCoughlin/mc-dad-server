@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -532,11 +533,13 @@ func TestContainerPinsMatchDefaultPaper(t *testing.T) {
 		"ARG GEYSER_BUILD=1345",
 		"ARG MULTIVERSE_VERSION=5.8.2",
 		"ARG WORLDEDIT_VERSION=7.4.6",
-		"FROM eclipse-temurin:25-jre-alpine@",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("Containerfile missing %q", want)
 		}
+	}
+	if !regexp.MustCompile(`(?m)^FROM docker\.io/library/eclipse-temurin:25-jre-alpine@sha256:[a-f0-9]{64} AS runtime\r?$`).Match(container) {
+		t.Error("expected the fully qualified Java 25 runtime pinned by SHA-256 digest")
 	}
 	if !strings.Contains(string(compose), "MC_VERSION: \"${MC_VERSION:-"+DefaultPaperVersion+"}\"") {
 		t.Errorf("compose.yml default MC_VERSION is not %s", DefaultPaperVersion)
