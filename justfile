@@ -102,6 +102,10 @@ container-build:
       *)      {{ENGINE}} build -t {{binary}}:latest . ;;
     esac
 
+# Build and check a rootless Podman candidate without starting Minecraft
+podman-candidate:
+    bash scripts/podman-candidate.sh
+
 # Start containerized server (BUILDAH_FORMAT needed for SHELL instruction in Containerfile)
 container-up:
     #!/usr/bin/env bash

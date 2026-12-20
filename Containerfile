@@ -15,7 +15,7 @@ ARG MC_VERSION=26.3
 # ---------------------------------------------------------------------------
 # Stage 1: Builder — Downloads Paper JAR + plugins
 # ---------------------------------------------------------------------------
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS builder
+FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS builder
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -214,7 +214,7 @@ RUN echo "eula=true" > eula.txt
 # Stage 2: Runtime — Eclipse Temurin 25 JRE on Alpine Linux.
 # Paper 26.3 requires Java 25. Do not switch this base to Java 21.
 # ---------------------------------------------------------------------------
-FROM eclipse-temurin:25-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89 AS runtime
+FROM docker.io/library/eclipse-temurin:25-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89 AS runtime
 
 # Install bash (required by entrypoint.sh for arrays and parameter expansion)
 # hadolint ignore=DL3018
@@ -259,10 +259,13 @@ WORKDIR /minecraft
 # Speeds up subsequent container starts by ~30-40% (skips class loading).
 # Plugins are backed up before training and restored after because some
 # plugins (Geyser) auto-update on first boot, and killing the server
-# mid-download truncates JARs.
+# mid-download truncates JARs. Local candidate checks opt out so they never
+# boot Paper or execute plugins during the build.
 # ---------------------------------------------------------------------------
+ARG SKIP_APPCDS=false
 # hadolint ignore=SC2016
-RUN cp -a plugins plugins.pristine && \
+RUN if [ "${SKIP_APPCDS}" = true ]; then exit 0; fi; \
+    cp -a plugins plugins.pristine && \
     sed -i \
         -e 's/%%MC_DIFFICULTY%%/normal/' \
         -e 's/%%MC_GAMEMODE%%/survival/' \
