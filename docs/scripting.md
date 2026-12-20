@@ -205,6 +205,17 @@ All settings are configurable via environment variables in `bun-scripts/.env`:
 
 Environment variables set in the shell take precedence over `.env` file values (Bun built-in behavior).
 
+## Smaller standalone admin executable
+
+For a smaller executable on your server, run `bun run build:admin:trim` from
+`bun-scripts/`, then restart the server. On Linux x64 with Bun 1.5.0, this
+reduced the executable from 161 MB to 89 MB.
+
+Test your custom scripts with the trimmed executable before relying on it. Bun
+can omit APIs that the built-in sidecar does not use. Run `bun run build:admin`
+from the same directory and restart to restore the full executable. The
+installer builds the full executable by default.
+
 ## File Layout
 
 ```

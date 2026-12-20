@@ -3,7 +3,8 @@
   "type": "module",
   "scripts": {
     "start": "bun run runtime/index.ts",
-    "build:admin": "bun build runtime/index.ts --compile --outfile mc-dad-admin"
+    "build:admin": "bun build runtime/index.ts --compile --outfile mc-dad-admin",
+    "build:admin:trim": "bun build runtime/index.ts --compile --trim --compile-autoload-bunfig --outfile mc-dad-admin"
   },
   "devDependencies": {
     "bun-types": "latest"
