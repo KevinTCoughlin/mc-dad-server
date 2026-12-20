@@ -253,18 +253,15 @@ RUN find / -xdev -perm /6000 -type f -exec chmod a-s {} + 2>/dev/null || true
 USER 1000:1000
 WORKDIR /minecraft
 
-# ---------------------------------------------------------------------------
-# AppCDS training — boot server once to pre-cache class metadata.
-# Uses -XX:ArchiveClassesAtExit to dump a shared archive on JVM exit.
-# Speeds up subsequent container starts by ~30-40% (skips class loading).
-# Plugins are backed up before training and restored after because some
-# plugins (Geyser) auto-update on first boot, and killing the server
-# mid-download truncates JARs. Local candidate checks opt out so they never
-# boot Paper or execute plugins during the build.
-# ---------------------------------------------------------------------------
+# AppCDS boots Paper once. Restore plugins in case training interrupts
+# an auto-update. Candidate builds skip the entire step.
 ARG SKIP_APPCDS=false
 # hadolint ignore=SC2016
-RUN if [ "${SKIP_APPCDS}" = true ]; then exit 0; fi; \
+RUN case "${SKIP_APPCDS}" in \
+        true) exit 0 ;; \
+        false) : ;; \
+        *) echo "SKIP_APPCDS must be true or false" >&2; exit 2 ;; \
+    esac; \
     cp -a plugins plugins.pristine && \
     sed -i \
         -e 's/%%MC_DIFFICULTY%%/normal/' \

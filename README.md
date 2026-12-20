@@ -241,6 +241,13 @@ local store at `${XDG_CACHE_HOME:-$HOME/.cache}/mc-dad-server-podman-candidate`.
 The store retains build layers for later runs. No Quadlet or Compose units are
 used. This does not check server startup or gameplay.
 
+Use an absolute, user-owned cache directory without symlinks. Runs sharing
+a store wait for each other with `flock`. To test the wrapper without
+Podman or downloads, run `bash tests/podman_candidate_test.sh`.
+`bash tests/appcds_test.sh` checks the training gate with stub commands.
+Only `true` and `false` are valid for `SKIP_APPCDS`. Normal builds default
+to `false` and train AppCDS.
+
 To check heap sizing with a local image, run `bash tests/container_memory_test.sh IMAGE` with Podman, or set `CONTAINER_RUNTIME=docker`. On hosts with at least 16 GiB of RAM, add `--full` to include the 6 GiB and 12 GiB limits. The test reads the JVM's initial and maximum heap sizes without starting Minecraft. A 512 MiB container gives the JVM a 384 MiB heap at 75%. This check alone cannot establish whether Paper will boot on that budget.
 
 ### macOS: Apple `container`

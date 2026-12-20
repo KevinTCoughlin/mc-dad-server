@@ -51,6 +51,9 @@ jobs:
               - 'entrypoint.sh'
               - 'tests/entrypoint_test.sh'
               - 'tests/container_memory_test.sh'
+              - 'scripts/podman-candidate.sh'
+              - 'tests/podman_candidate_test.sh'
+              - 'tests/appcds_test.sh'
               - 'compose.yml'
 
   checks:
@@ -178,7 +181,13 @@ jobs:
     if: needs.changes.outputs.container == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: ShellCheck entrypoint.sh
-        run: shellcheck entrypoint.sh tests/entrypoint_test.sh tests/container_memory_test.sh
+      - name: ShellCheck container scripts
+        run: |
+          shellcheck entrypoint.sh tests/entrypoint_test.sh tests/container_memory_test.sh
+          shellcheck scripts/podman-candidate.sh tests/podman_candidate_test.sh tests/appcds_test.sh
+      - name: Test candidate wrapper and AppCDS gate with stubs
+        run: |
+          bash tests/podman_candidate_test.sh
+          bash tests/appcds_test.sh
       - name: Test entrypoint configuration
         run: bash tests/entrypoint_test.sh
