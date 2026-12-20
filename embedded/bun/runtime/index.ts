@@ -100,7 +100,6 @@ async function tailLog() {
     console.log("[mc-scripts] Waiting for server log...");
     // Wait for the log file to appear
     await new Promise<void>((resolve) => {
-      const logsDir = join(MC_SERVER_DIR, "logs");
       const interval = setInterval(async () => {
         if (await Bun.file(logPath).exists()) {
           clearInterval(interval);

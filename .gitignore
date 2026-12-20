@@ -17,6 +17,7 @@ dist/
 # Bun scripting sidecar
 node_modules/
 bun.lockb
+*.bun-check.tsbuildinfo
 .manifest.json
 
 # Container local overrides

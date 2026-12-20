@@ -12,6 +12,10 @@ go test -race ./...                    # test (all packages)
 go vet ./...                           # vet
 golangci-lint run                      # lint (install: just tools — pins the commit in the justfile and builds it with this repo's toolchain)
 gofumpt -w .                           # format (install: go install mvdan.cc/gofumpt@latest)
+bun install --frozen-lockfile          # Bun sidecar type declarations
+bun check                              # Bun sidecar typecheck (runtime, scripts, tests)
+bun lint embedded/bun tests/bun        # Bun sidecar lint
+bun test tests/bun                     # Bun sidecar tests
 ```
 
 Or via justfile: `just build`, `just test`, `just lint`, `just check` (all).
@@ -77,7 +81,7 @@ embedded/bun/               Bun runtime framework (TypeScript) and templates
 ## CI
 
 GitHub Actions workflows:
-- **ci.yml**: checks (lint + tidy + vet), test (ubuntu; macOS/Windows on push only), build (goreleaser snapshot), hadolint (Containerfile), shellcheck (entrypoint.sh)
+- **ci.yml**: checks (lint + tidy + vet), test (ubuntu, including Bun sidecar typecheck, lint, and tests; macOS/Windows on push only), build (goreleaser snapshot), hadolint (Containerfile), shellcheck (entrypoint.sh)
 - **container.yml**: build container image, Trivy security scan, push to ghcr.io, image provenance attestation, SBOM generation
 - **dependency-check.yml**: weekly go.sum tidy check, outdated deps, Go toolchain version
 - **release.yml**: goreleaser on tags, build provenance attestation (`workflow_dispatch` is a snapshot dry run that attests but publishes nothing)

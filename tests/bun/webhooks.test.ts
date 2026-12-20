@@ -32,7 +32,7 @@ afterEach(() => {
   delete (globalThis as any).mc;
 });
 
-const say = (body: string | Uint8Array) => fetch(`${base}/api/say`, { method: "POST", body });
+const say = (body: BodyInit) => fetch(`${base}/api/say`, { method: "POST", body });
 
 test("POST /api/say broadcasts one line of text", async () => {
   const res = await say(JSON.stringify({ message: "  Dinner is ready!  " }));

@@ -1,0 +1,8 @@
+{
+  "extends": "./embedded/bun/tsconfig.json",
+  "include": [
+    "embedded/bun/runtime/**/*.ts",
+    "embedded/bun/scripts/**/*.ts",
+    "tests/bun/**/*.ts"
+  ]
+}

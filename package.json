@@ -1,0 +1,7 @@
+{
+  "name": "mc-dad-server",
+  "private": true,
+  "devDependencies": {
+    "bun-types": "1.5.0"
+  }
+}
