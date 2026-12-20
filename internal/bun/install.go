@@ -10,12 +10,8 @@ import (
 	"github.com/KevinTCoughlin/mc-dad-server/internal/ui"
 )
 
-const (
-	// minBunVersion is the minimum Bun version required for performance improvements.
-	// Bun 1.3+ includes: structuredClone 25x faster, Buffer.slice 1.8x faster,
-	// path.parse 7x faster, updated JavaScriptCore, and other optimizations.
-	minBunVersion = "1.3"
-)
+// minBunVersion is the minimum Bun version targeted by the scripting sidecar.
+const minBunVersion = "1.5"
 
 // InstallBun ensures Bun is installed on the system.
 func InstallBun(ctx context.Context, runner platform.CommandRunner, plat *platform.Platform, output *ui.UI) error {
@@ -28,7 +24,7 @@ func InstallBun(ctx context.Context, runner platform.CommandRunner, plat *platfo
 				output.Success("Bun %s already installed", ver)
 				return nil
 			}
-			output.Info("Bun %s is installed but version %s+ is recommended for performance improvements", ver, minBunVersion)
+			output.Info("Bun %s is installed but version %s+ is recommended for the scripting sidecar", ver, minBunVersion)
 			output.Info("Upgrading Bun...")
 		}
 	} else {
@@ -46,7 +42,7 @@ func InstallBun(ctx context.Context, runner platform.CommandRunner, plat *platfo
 		return fmt.Errorf("bun installation verification failed: %w", err)
 	}
 	if !isBunVersionSupported(ver) {
-		output.Warn("Bun %s installed, but %s+ recommended for best performance", ver, minBunVersion)
+		output.Warn("Bun %s installed, but %s+ recommended for the scripting sidecar", ver, minBunVersion)
 	}
 	output.Success("Bun %s installed successfully", ver)
 	return nil
@@ -62,7 +58,7 @@ func bunVersion(ctx context.Context, runner platform.CommandRunner) (string, err
 }
 
 // isBunVersionSupported checks if the installed Bun version meets the minimum requirement.
-// It parses semantic versions like "1.3.10" and compares major.minor against minBunVersion.
+// It parses semantic versions like "1.5.0" and compares major.minor against minBunVersion.
 func isBunVersionSupported(version string) bool {
 	parts := strings.Split(version, ".")
 	if len(parts) < 2 {

@@ -22,14 +22,14 @@ func mockKey(name string, args ...string) string {
 
 func TestBunVersion(t *testing.T) {
 	runner := platform.NewMockRunner()
-	runner.OutputMap[mockKey("bun", "--version")] = []byte("1.3.0\n")
+	runner.OutputMap[mockKey("bun", "--version")] = []byte("1.5.0\n")
 
 	ver, err := bunVersion(context.Background(), runner)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if ver != "1.3.0" {
-		t.Fatalf("expected 1.3.0, got %s", ver)
+	if ver != "1.5.0" {
+		t.Fatalf("expected 1.5.0, got %s", ver)
 	}
 }
 
@@ -46,7 +46,7 @@ func TestBunVersion_NotInstalled(t *testing.T) {
 func TestInstallBun_AlreadyInstalled(t *testing.T) {
 	runner := platform.NewMockRunner()
 	runner.ExistsMap["bun"] = true
-	runner.OutputMap[mockKey("bun", "--version")] = []byte("1.3.0\n")
+	runner.OutputMap[mockKey("bun", "--version")] = []byte("1.5.0\n")
 
 	err := InstallBun(context.Background(), runner, nil, ui.New(false))
 	if err != nil {
@@ -64,7 +64,7 @@ func TestInstallBun_NotInstalled(t *testing.T) {
 	runner := platform.NewMockRunner()
 	runner.ExistsMap["bun"] = false
 	// After install, bun --version should succeed
-	runner.OutputMap[mockKey("bun", "--version")] = []byte("1.3.0\n")
+	runner.OutputMap[mockKey("bun", "--version")] = []byte("1.5.0\n")
 
 	err := InstallBun(context.Background(), runner, nil, ui.New(false))
 	if err != nil {
@@ -198,9 +198,9 @@ func TestIsBunVersionSupported(t *testing.T) {
 		version  string
 		expected bool
 	}{
-		{"1.3.0", true},
-		{"1.3.10", true},
-		{"1.4.0", true},
+		{"1.5.0", true},
+		{"1.5.10", true},
+		{"1.4.5", false},
 		{"2.0.0", true},
 		{"1.2.9", false},
 		{"1.1.0", false},
@@ -209,8 +209,8 @@ func TestIsBunVersionSupported(t *testing.T) {
 		{"invalid", false},
 		{"1", false},
 		{"", false},
-		{"1.3", true},
-		{"1.3.10.5", true},
+		{"1.5", true},
+		{"1.5.10.5", true},
 	}
 
 	for _, tc := range tests {
@@ -227,7 +227,7 @@ func TestInstallBun_UpgradeOldVersion(t *testing.T) {
 	runner := platform.NewMockRunner()
 	runner.ExistsMap["bun"] = true
 	// Initially old version
-	runner.OutputMap[mockKey("bun", "--version")] = []byte("1.2.0\n")
+	runner.OutputMap[mockKey("bun", "--version")] = []byte("1.4.5\n")
 
 	err := InstallBun(context.Background(), runner, nil, ui.New(false))
 	if err != nil {
