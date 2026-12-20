@@ -70,7 +70,7 @@ jobs:
       - name: Vet
         run: go vet ./...
       - name: Lint (golangci-lint includes staticcheck)
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           version: a6dc024d78db02da42e6ded2fe2ec910e88322c4
           # v2.16.0 cannot import Go 1.28rc1 export data (iexport format 6).
