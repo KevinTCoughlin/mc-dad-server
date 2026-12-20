@@ -35,8 +35,7 @@ const DEATH_VERBS = [
   "withered away", "died", "was slain", "was killed",
 ];
 const DEATH_PATTERN = new RegExp(
-  `^(${NAME}) (${DEATH_VERBS.join("|")})(.*)$`,
-  "s",
+  `^(${NAME}) (${DEATH_VERBS.join("|")})\\b`,
 );
 
 // Advancement: "PlayerName has made the advancement [Advancement Name]"
