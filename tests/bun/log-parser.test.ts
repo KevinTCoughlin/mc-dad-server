@@ -26,6 +26,10 @@ function parse(line: string): Array<Record<string, unknown>> {
 }
 
 describe("LogParser", () => {
+  test("a death verb must match a whole word", () => {
+    expect(parse(logLine("Steve felled a tree"))).toEqual([]);
+  });
+
   test("the vanilla formats", () => {
     expect(parse(logLine("Steve joined the game"))).toEqual([{ event: "playerJoin", player: "Steve" }]);
     expect(parse(logLine("Steve left the game"))).toEqual([{ event: "playerLeave", player: "Steve" }]);
