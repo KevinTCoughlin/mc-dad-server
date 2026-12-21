@@ -287,7 +287,7 @@ func (v *versionedRunner) RunWithOutput(ctx context.Context, name string, args .
 		}
 		out := v.outputs[v.n]
 		v.n++
-		v.Commands = append(v.Commands, MockCommand{Name: name, Args: args})
+		v.Commands = append(v.Commands, {Name: name, Args: args})
 		return []byte(out), nil
 	}
 	return v.MockRunner.RunWithOutput(ctx, name, args...)
