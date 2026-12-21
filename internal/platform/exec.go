@@ -111,7 +111,7 @@ func (m *MockRunner) key(name string, args ...string) string {
 
 // Run records the command and returns any preconfigured error.
 func (m *MockRunner) Run(_ context.Context, name string, args ...string) error {
-	m.Commands = append(m.Commands, MockCommand{Name: name, Args: args})
+	m.Commands = append(m.Commands, {Name: name, Args: args})
 	if err, ok := m.ErrorMap[m.key(name, args...)]; ok {
 		return err
 	}
@@ -120,7 +120,7 @@ func (m *MockRunner) Run(_ context.Context, name string, args ...string) error {
 
 // RunWithOutput records the command and returns preconfigured output or error.
 func (m *MockRunner) RunWithOutput(_ context.Context, name string, args ...string) ([]byte, error) {
-	m.Commands = append(m.Commands, MockCommand{Name: name, Args: args})
+	m.Commands = append(m.Commands, {Name: name, Args: args})
 	if err, ok := m.ErrorMap[m.key(name, args...)]; ok {
 		return nil, err
 	}
@@ -133,7 +133,7 @@ func (m *MockRunner) RunWithOutput(_ context.Context, name string, args ...strin
 // RunToWriter records the command and writes its preconfigured output to w,
 // or returns its preconfigured error.
 func (m *MockRunner) RunToWriter(_ context.Context, w io.Writer, name string, args ...string) error {
-	m.Commands = append(m.Commands, MockCommand{Name: name, Args: args})
+	m.Commands = append(m.Commands, {Name: name, Args: args})
 	if err, ok := m.ErrorMap[m.key(name, args...)]; ok {
 		return err
 	}
@@ -146,7 +146,7 @@ func (m *MockRunner) RunToWriter(_ context.Context, w io.Writer, name string, ar
 
 // RunSudo records the command as a sudo invocation and returns any preconfigured error.
 func (m *MockRunner) RunSudo(_ context.Context, name string, args ...string) error {
-	m.Commands = append(m.Commands, MockCommand{Name: name, Args: args, Sudo: true})
+	m.Commands = append(m.Commands, {Name: name, Args: args, Sudo: true})
 	if err, ok := m.ErrorMap[m.key(name, args...)]; ok {
 		return err
 	}

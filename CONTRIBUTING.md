@@ -16,7 +16,7 @@ Click **Code → Codespaces → New codespace** on the repo page. The dev contai
 | [just](https://github.com/casey/just#installation) | latest | Task runner (replaces Make) |
 | [Java (Temurin)](https://adoptium.net/) | 25+ | Minecraft server runtime (Paper 26.3) |
 | [Kotlin](https://kotlinlang.org/docs/command-line.html) | latest | Plugin development |
-| [golangci-lint](https://golangci-lint.run/welcome/install/) | latest | Go linter |
+| [golangci-lint](https://golangci-lint.run/welcome/install/) | pinned by `just tools` | Go linter (built with Go 1.28rc1) |
 | [gofumpt](https://github.com/mvdan/gofumpt) | latest | Go formatter |
 | [Bun](https://bun.sh) | 1.5.0 | Scripting sidecar tests, typecheck, and lint |
 

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# go.mod pins toolchain go1.28rc1; the first go command downloads it.
 go mod download
+go version
 just tools
 
 if command -v kotlinc >/dev/null 2>&1; then
