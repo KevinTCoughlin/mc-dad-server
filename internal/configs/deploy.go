@@ -3,6 +3,7 @@ package configs
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/xml"
 	"fmt"
 	"io/fs"
 	"os"
@@ -304,6 +305,14 @@ func systemdQuote(s string) string {
 	return `"` + r.Replace(s) + `"`
 }
 
+// xmlEscape escapes s for safe placement inside an XML element body (such as
+// a launchd plist <string> value).
+func xmlEscape(s string) string {
+	var buf bytes.Buffer
+	_ = xml.EscapeText(&buf, []byte(s))
+	return buf.String()
+}
+
 // renderTemplate executes embedded/templates/<name> into dest.
 func (d *Deployer) renderTemplate(name, dest string, perm os.FileMode, vars map[string]any) error {
 	data, err := d.readEmbedded("embedded/templates/" + name)
@@ -311,7 +320,7 @@ func (d *Deployer) renderTemplate(name, dest string, perm os.FileMode, vars map[
 		return fmt.Errorf("reading %s: %w", name, err)
 	}
 	tmpl, err := template.New(name).Option("missingkey=error").
-		Funcs(template.FuncMap{"sq": shellQuote, "sdq": systemdQuote}).Parse(string(data))
+		Funcs(template.FuncMap{"sq": shellQuote, "sdq": systemdQuote, "xml": xmlEscape}).Parse(string(data))
 	if err != nil {
 		return fmt.Errorf("parsing %s: %w", name, err)
 	}
