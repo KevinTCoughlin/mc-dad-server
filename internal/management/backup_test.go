@@ -308,13 +308,24 @@ func TestFindWorldDirsFollowsLevelNameAndLevelDat(t *testing.T) {
 
 func TestLevelNameRejectsPathsOutsideTheServerDir(t *testing.T) {
 	for props, want := range map[string]string{
-		"":                             "world",
-		"level-name=\n":                "world",
-		"level-name=../etc\n":          "world",
-		"level-name=a/b\n":             "world",
-		"level-name=/\n":               "world",
-		"level-name= hub \n":           "hub",
-		"level-name=a\nlevel-name=b\n": "b",
+		"":                                     "world",
+		"level-name=\n":                        "world",
+		"level-name=../etc\n":                  "world",
+		"level-name=a/b\n":                     "world",
+		"level-name=/\n":                       "world",
+		"level-name= hub \n":                   "hub",
+		"level-name=a\nlevel-name=b\n":         "b",
+		"level-name = survival\n":              "survival",
+		"level-name:survival\n":                "survival",
+		"level-name survival\n":                "survival",
+		"level-name=dad\\:world\n":             "dad:world",
+		"level-name=world\\=2\n":               "world=2",
+		"level-name=surv\\\n  ival\n":          "survival",
+		"level-name=caf\\u00e9\n":              "café",
+		"level-name=..\\u002fetc\n":            "world",
+		"level-name=foo\\u005cbar\n":           "world",
+		"level-name=\\u00zz\n":                 "world",
+		"#level-name=ignored\nlevel-name=ok\n": "ok",
 	} {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "server.properties"), []byte(props), 0o644); err != nil {
