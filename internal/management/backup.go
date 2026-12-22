@@ -109,7 +109,16 @@ func findWorldDirs(serverDir string) []string {
 		return found
 	}
 	for _, e := range entries { // ReadDir sorts by name
-		if !e.IsDir() || seen[e.Name()] {
+		if seen[e.Name()] {
+			continue
+		}
+		isDir := e.IsDir()
+		if !isDir && e.Type()&os.ModeSymlink != 0 {
+			if info, err := os.Stat(filepath.Join(serverDir, e.Name())); err == nil {
+				isDir = info.IsDir()
+			}
+		}
+		if !isDir {
 			continue
 		}
 		if _, err := os.Stat(filepath.Join(serverDir, e.Name(), "level.dat")); err == nil {
