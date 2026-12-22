@@ -42,7 +42,7 @@ const DEATH_PATTERN = new RegExp(
 const ADVANCEMENT = new RegExp(`^(${NAME}) has made the advancement \\[(.+)\\]$`);
 
 // Server start: "Done (Xs)! For help, type "help""
-const SERVER_START = /^Done \([0-9.]+s\)! For help, type "help"$/;
+const SERVER_START = /^Done \(\d+(?:\.\d+)?s\)! For help, type "help"$/;
 
 // Server stop. "Stopping server" is what the server itself logs on every
 // shutdown. "Stopping the server" is the reply to a `stop` typed at the
