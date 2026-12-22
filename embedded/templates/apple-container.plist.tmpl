@@ -7,11 +7,11 @@
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>{{.Label}}</string>
+  <string>{{xml .Label}}</string>
   <key>ProgramArguments</key>
   <array>
     <string>/bin/bash</string>
-    <string>{{.ScriptPath}}</string>
+    <string>{{xml .ScriptPath}}</string>
   </array>
   <key>RunAtLoad</key>
   <true/>
@@ -29,8 +29,8 @@
   <key>ProcessType</key>
   <string>Background</string>
   <key>StandardOutPath</key>
-  <string>{{.LogDir}}/minecraft-container.log</string>
+  <string>{{xml .LogDir}}/minecraft-container.log</string>
   <key>StandardErrorPath</key>
-  <string>{{.LogDir}}/minecraft-container.log</string>
+  <string>{{xml .LogDir}}/minecraft-container.log</string>
 </dict>
 </plist>
