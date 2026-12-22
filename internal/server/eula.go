@@ -53,22 +53,23 @@ func eulaAccepted(path string) (bool, error) {
 	}
 	defer func() { _ = f.Close() }()
 
+	accepted := false
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
-		if strings.HasPrefix(line, "#") || line == "" {
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "!") {
 			continue
 		}
 		key, value, ok := strings.Cut(line, "=")
 		if !ok {
 			continue
 		}
-		if strings.EqualFold(strings.TrimSpace(key), "eula") && strings.EqualFold(strings.TrimSpace(value), "true") {
-			return true, nil
+		if strings.EqualFold(strings.TrimSpace(key), "eula") {
+			accepted = strings.EqualFold(strings.TrimSpace(value), "true")
 		}
 	}
 	if err := scanner.Err(); err != nil {
 		return false, fmt.Errorf("could not read %s: %w", path, err)
 	}
-	return false, nil
+	return accepted, nil
 }
