@@ -313,6 +313,25 @@ func xmlEscape(s string) string {
 	return buf.String()
 }
 
+// xmlComment makes s safe to place inside an XML comment (<!-- ... -->).
+// XML 1.0 §2.5 forbids "--" anywhere in a comment and a trailing "-" before
+// "-->"; control characters are replaced with spaces to keep the header clean.
+func xmlComment(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
+	for strings.Contains(s, "--") {
+		s = strings.ReplaceAll(s, "--", "- -")
+	}
+	if strings.HasSuffix(s, "-") {
+		s += " "
+	}
+	return s
+}
+
 // renderTemplate executes embedded/templates/<name> into dest.
 func (d *Deployer) renderTemplate(name, dest string, perm os.FileMode, vars map[string]any) error {
 	data, err := d.readEmbedded("embedded/templates/" + name)
@@ -320,7 +339,7 @@ func (d *Deployer) renderTemplate(name, dest string, perm os.FileMode, vars map[
 		return fmt.Errorf("reading %s: %w", name, err)
 	}
 	tmpl, err := template.New(name).Option("missingkey=error").
-		Funcs(template.FuncMap{"sq": shellQuote, "sdq": systemdQuote, "xml": xmlEscape}).Parse(string(data))
+		Funcs(template.FuncMap{"sq": shellQuote, "sdq": systemdQuote, "xml": xmlEscape, "xmlComment": xmlComment}).Parse(string(data))
 	if err != nil {
 		return fmt.Errorf("parsing %s: %w", name, err)
 	}

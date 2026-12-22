@@ -9,7 +9,7 @@ services:
     environment:
       EULA: "TRUE"
       TYPE: "{{.ServerType}}"
-      VERSION: "{{.Version}}"
+      VERSION: {{yq .Version}}
 {{if .PaperBuild}}      PAPER_BUILD: "{{.PaperBuild}}"
 {{end}}{{if .PaperChannel}}      PAPER_CHANNEL: "{{.PaperChannel}}"
 {{end}}      MEMORY: "{{.Memory}}"
