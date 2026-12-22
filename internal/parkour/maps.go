@@ -104,7 +104,12 @@ func DownloadMaps(ctx context.Context, serverDir string, screen *management.Scre
 }
 
 func downloadAndExtractMap(ctx context.Context, m MapEntry, serverDir string, screen *management.ScreenManager, output *ui.UI) error {
-	tmpDir, err := os.MkdirTemp("", "parkour-map-*")
+	// Stage inside serverDir so os.Rename into dest stays on the same
+	// filesystem (avoiding EXDEV when the system /tmp is a separate tmpfs).
+	if err := os.MkdirAll(serverDir, 0o755); err != nil {
+		return err
+	}
+	tmpDir, err := os.MkdirTemp(serverDir, ".parkour-map-*")
 	if err != nil {
 		return err
 	}
@@ -205,12 +210,24 @@ func unzipWithLimit(src, dest string, maxBytes int64) error {
 		return fmt.Errorf("archive has %d entries, refusing to extract more than %d", len(r.File), maxExtractedFiles)
 	}
 
+	cleanDest := filepath.Clean(dest)
 	var written int64
 	for _, f := range r.File {
-		path := filepath.Join(dest, f.Name)
+		path := filepath.Join(cleanDest, f.Name)
+		cleanPath := filepath.Clean(path)
+
+		// A root directory entry ("." or "./", as `zip -r map.zip .` writes)
+		// cleans to dest itself; create dest and continue without triggering
+		// the zip-slip check below.
+		if cleanPath == cleanDest && f.FileInfo().IsDir() {
+			if err := os.MkdirAll(cleanPath, 0o755); err != nil {
+				return err
+			}
+			continue
+		}
 
 		// Prevent zip slip
-		if !strings.HasPrefix(filepath.Clean(path), filepath.Clean(dest)+string(os.PathSeparator)) {
+		if !strings.HasPrefix(cleanPath, cleanDest+string(os.PathSeparator)) {
 			return fmt.Errorf("illegal file path in zip: %s", f.Name)
 		}
 

@@ -72,6 +72,30 @@ func TestUnzipRejectsZipSlip(t *testing.T) {
 	}
 }
 
+func TestUnzipAllowsRootDirectoryEntry(t *testing.T) {
+	t.Parallel()
+
+	// Archives created with `zip -r map.zip .` include a "./" root directory
+	// entry. It cleans to dest itself and must not be rejected as zip slip.
+	src := writeZip(t, map[string]string{
+		"./":              "",
+		"./world/":        "",
+		"world/level.dat": "leveldata",
+	})
+	dest := filepath.Join(t.TempDir(), "out")
+
+	if err := unzip(src, dest); err != nil {
+		t.Fatalf("unzip failed on archive with ./ entry: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(dest, "world", "level.dat"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "leveldata" {
+		t.Fatalf("content = %q, want leveldata", got)
+	}
+}
+
 func TestUnzipRejectsOversizedEntry(t *testing.T) {
 	t.Parallel()
 
