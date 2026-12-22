@@ -60,15 +60,25 @@ MAP_URLS=(
 # =============================================================================
 log() { echo "[$(date '+%H:%M:%S')] $*"; }
 
-send_cmd() {
-    if screen -list 2>/dev/null | grep -q "$SESSION_NAME"; then
-        screen -S "$SESSION_NAME" -p 0 -X stuff "$1$(printf '\r')"
-        sleep 2
+CURRENT_TMP_DIR=""
+cleanup_tmp() {
+    if [[ -n "$CURRENT_TMP_DIR" ]]; then
+        rm -rf -- "$CURRENT_TMP_DIR"
+        CURRENT_TMP_DIR=""
     fi
 }
 
 is_server_running() {
-    screen -list 2>/dev/null | grep -q "$SESSION_NAME"
+    local screen_out
+    screen_out="$(screen -list 2>/dev/null || true)"
+    grep -q "$SESSION_NAME" <<< "$screen_out"
+}
+
+send_cmd() {
+    if is_server_running; then
+        screen -S "$SESSION_NAME" -p 0 -X stuff "$1$(printf '\r')"
+        sleep 2
+    fi
 }
 
 # =============================================================================
@@ -112,6 +122,7 @@ main() {
 
     local installed=0
     local skipped=0
+    trap cleanup_tmp EXIT
 
     for i in "${!MAP_NAMES[@]}"; do
         local name="${MAP_NAMES[$i]}"
@@ -120,7 +131,7 @@ main() {
 
         if [[ -d "$dest" ]]; then
             log "SKIP: $name (already exists)"
-            ((skipped++))
+            skipped=$((skipped + 1))
             continue
         fi
 
@@ -131,15 +142,15 @@ main() {
 
         log "INSTALLING: $name"
 
-        # Download to temp directory
+        # Download to temp directory inside SERVER_DIR so mv stays on one filesystem
         local tmp_dir
-        tmp_dir="$(mktemp -d)"
-        trap "rm -rf '$tmp_dir'" EXIT
+        tmp_dir="$(mktemp -d "$SERVER_DIR/.parkour-map-XXXXXX")"
+        CURRENT_TMP_DIR="$tmp_dir"
 
         log "  Downloading from $url..."
         if ! curl -fSL -o "$tmp_dir/map.zip" "$url"; then
             log "  ERROR: Download failed for $name, skipping"
-            rm -rf "$tmp_dir"
+            cleanup_tmp
             continue
         fi
 
@@ -149,17 +160,21 @@ main() {
 
         # Find the world folder (contains level.dat)
         local world_dir=""
-        world_dir="$(find "$tmp_dir/extracted" -name "level.dat" -print -quit 2>/dev/null)"
+        local candidate=""
+        while IFS= read -r candidate; do
+            world_dir="$candidate"
+            break
+        done < <(find "$tmp_dir/extracted" -name "level.dat" -type f 2>/dev/null || true)
         if [[ -z "$world_dir" ]]; then
             log "  ERROR: No level.dat found in zip for $name, skipping"
-            rm -rf "$tmp_dir"
+            cleanup_tmp
             continue
         fi
         world_dir="$(dirname "$world_dir")"
 
         # Move to server directory
         log "  Installing to $dest..."
-        mv "$world_dir" "$dest"
+        mv -- "$world_dir" "$dest"
 
         # Write paper-world.yml (disable mobs/weather for parkour)
         echo "$PARKOUR_WORLD_YML" > "$dest/paper-world.yml"
@@ -173,9 +188,8 @@ main() {
             log "  Server not running; import with: mv import $name normal"
         fi
 
-        rm -rf "$tmp_dir"
-        trap - EXIT
-        ((installed++))
+        cleanup_tmp
+        installed=$((installed + 1))
         log "  Done: $name"
     done
 
