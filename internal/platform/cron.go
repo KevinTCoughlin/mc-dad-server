@@ -6,12 +6,25 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"github.com/KevinTCoughlin/mc-dad-server/internal/ui"
 )
 
+// cronShellQuote single-quotes s as one POSIX shell word and escapes % for
+// Vixie/BSD crontab, which translates unescaped % into newlines before passing
+// the command to /bin/sh.
+func cronShellQuote(s string) string {
+	quoted := "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	return strings.ReplaceAll(quoted, "%", `\%`)
+}
+
 // SetupCronBackup adds a daily 4 AM backup cron job.
 func SetupCronBackup(ctx context.Context, runner CommandRunner, serverDir string) error {
+	if strings.ContainsFunc(serverDir, unicode.IsControl) {
+		return fmt.Errorf("server directory %q must not contain control characters", serverDir)
+	}
+
 	output := ui.Default()
 	output.Step("Setting Up Automated Backups")
 
@@ -21,8 +34,9 @@ func SetupCronBackup(ctx context.Context, runner CommandRunner, serverDir string
 		return fmt.Errorf("creating logs dir: %w", err)
 	}
 
-	cronLine := fmt.Sprintf("0 4 * * * /usr/local/bin/mc-dad-server backup --dir %s >> %s/backup.log 2>&1",
-		serverDir, logsDir)
+	logFile := filepath.Join(logsDir, "backup.log")
+	cronLine := fmt.Sprintf("0 4 * * * /usr/local/bin/mc-dad-server backup --dir %s >> %s 2>&1",
+		cronShellQuote(serverDir), cronShellQuote(logFile))
 
 	// Check if already exists
 	existing, err := runner.RunWithOutput(ctx, "crontab", "-l")
