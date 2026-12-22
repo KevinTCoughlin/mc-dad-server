@@ -2,6 +2,7 @@ package server
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -44,8 +45,11 @@ func EnsureEULA(serverDir string, accept bool) error {
 
 func eulaAccepted(path string) (bool, error) {
 	f, err := os.Open(path)
-	if err != nil {
+	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("could not read %s: %w", path, err)
 	}
 	defer func() { _ = f.Close() }()
 

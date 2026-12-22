@@ -86,3 +86,32 @@ func TestEnsureEULAOverwritesFalseWhenAccepted(t *testing.T) {
 		t.Fatalf("eula.txt = %q", body)
 	}
 }
+
+func TestEnsureEULAReportsOpenError(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read chmod 000 files")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "eula.txt")
+	if err := os.WriteFile(path, []byte("eula=true\n"), 0o000); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(path, 0o644) })
+
+	for _, accept := range []bool{false, true} {
+		err := EnsureEULA(dir, accept)
+		if err == nil || !strings.Contains(err.Error(), "could not read") {
+			t.Fatalf("EnsureEULA(accept=%v) error = %v, want read error", accept, err)
+		}
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading eula: %v", err)
+	}
+	if string(body) != "eula=true\n" {
+		t.Fatalf("unreadable eula.txt was rewritten: %q", body)
+	}
+}
