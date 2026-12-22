@@ -129,27 +129,7 @@ func (r *RCONClient) Connect(ctx context.Context) error {
 
 	// Minecraft sends an auth response with the request ID on success,
 	// or -1 on failure.
-	if respType == packetTypeAuthResponse && respID == -1 {
-		_ = conn.Close()
-		r.conn = nil
-		return fmt.Errorf("rcon authentication failed")
-	}
-
-	// Some servers send an empty command-response packet before the real
-	// auth response. Only read the second packet when the first was NOT
-	// an auth response (and therefore not a failure).
-	if respType != packetTypeAuthResponse {
-		respID, respType, _, err = r.readPacket()
-		if err != nil {
-			_ = conn.Close()
-			r.conn = nil
-			return fmt.Errorf("rcon auth read (2nd): %w", err)
-		}
-		if respType != packetTypeAuthResponse {
-			_ = conn.Close()
-			r.conn = nil
-			return fmt.Errorf("rcon authentication failed: unexpected packet type %d", respType)
-		}
+	if respType == packetTypeAuthResponse {
 		if respID == -1 {
 			_ = conn.Close()
 			r.conn = nil
@@ -160,6 +140,32 @@ func (r *RCONClient) Connect(ctx context.Context) error {
 			r.conn = nil
 			return fmt.Errorf("rcon authentication failed: response ID mismatch")
 		}
+		return nil
+	}
+
+	// Some servers send an empty command-response packet before the real
+	// auth response. Only read the second packet when the first was NOT
+	// an auth response (and therefore not a failure).
+	respID, respType, _, err = r.readPacket()
+	if err != nil {
+		_ = conn.Close()
+		r.conn = nil
+		return fmt.Errorf("rcon auth read (2nd): %w", err)
+	}
+	if respType != packetTypeAuthResponse {
+		_ = conn.Close()
+		r.conn = nil
+		return fmt.Errorf("rcon authentication failed: unexpected packet type %d", respType)
+	}
+	if respID == -1 {
+		_ = conn.Close()
+		r.conn = nil
+		return fmt.Errorf("rcon authentication failed")
+	}
+	if respID != id {
+		_ = conn.Close()
+		r.conn = nil
+		return fmt.Errorf("rcon authentication failed: response ID mismatch")
 	}
 
 	return nil

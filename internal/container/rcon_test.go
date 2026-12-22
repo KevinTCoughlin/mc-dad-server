@@ -603,3 +603,41 @@ func TestRCONClient_ReplyTooLarge(t *testing.T) {
 		t.Fatalf("Command() error = %v, want reply too large", err)
 	}
 }
+
+// An auth response packet whose request ID matches neither the sent auth ID
+// nor -1 must be rejected as an auth failure, not accepted as authenticated.
+func TestRCONClient_AuthResponseIDMismatch(t *testing.T) {
+	lc := &net.ListenConfig{}
+	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		id, _, _, err := readTestPacket(conn)
+		if err != nil {
+			return
+		}
+		// Reply with an auth response packet carrying a mismatched positive ID.
+		writeTestPacket(t, conn, id+1, packetTypeAuthResponse, "")
+	}()
+
+	client := NewRCONClient(ln.Addr().String(), "secret")
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	err = client.Connect(ctx)
+	if err == nil {
+		_ = client.Close()
+		t.Fatal("Connect() accepted an auth response with mismatched ID, want error")
+	}
+	if !strings.Contains(err.Error(), "response ID mismatch") {
+		t.Errorf("Connect() error = %q, want response ID mismatch", err.Error())
+	}
+}
