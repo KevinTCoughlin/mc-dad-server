@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"time"
@@ -100,7 +99,10 @@ func Resolve(ctx context.Context, serverDir string) Info {
 		var rec installRecord
 		if json.Unmarshal(data, &rec) == nil && verifyInstallRecord(&rec) {
 			elapsed := time.Since(rec.InstalledAt)
-			daysLeft := graceDays - int(math.Ceil(elapsed.Hours()/24))
+			if elapsed < 0 {
+				elapsed = 0
+			}
+			daysLeft := graceDays - int(elapsed/(24*time.Hour))
 			if daysLeft > 0 {
 				return Info{
 					Status:   StatusGracePeriod,
