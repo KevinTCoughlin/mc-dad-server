@@ -52,11 +52,7 @@ func TestEnsureServicePathTraversable(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows does not enforce Unix directory modes; the systemd unit is Linux-only")
 	}
-	root := t.TempDir()
-	chmodAncestorsTraversable(t, root)
-	if err := os.Chmod(root, 0o755); err != nil {
-		t.Fatalf("chmod root: %v", err)
-	}
+	root := traversableTempDir(t)
 
 	blocked := filepath.Join(root, "private")
 	if err := os.Mkdir(blocked, 0o700); err != nil {
@@ -89,29 +85,36 @@ func TestEnsureServicePathTraversable(t *testing.T) {
 	}
 }
 
-// chmodAncestorsTraversable gives other-execute to parents of dir that this
-// test created as 0700. Go's TempDir is private, and the dedicated minecraft
-// user would not be able to walk into it either.
-func chmodAncestorsTraversable(t *testing.T, dir string) {
+// traversableTempDir creates a temporary directory whose every ancestor up to
+// the filesystem root has other-execute, without modifying permissions on any
+// pre-existing directory. On macOS (or Linux with a private TMPDIR), os.TempDir
+// is 0700 and cannot be chmodded (nor should tests widen it); fall back to /tmp.
+func traversableTempDir(t *testing.T) string {
 	t.Helper()
-	path := filepath.Clean(dir)
-	for {
-		parent := filepath.Dir(path)
-		if parent == path {
-			return
-		}
-		info, err := os.Stat(parent)
-		if err != nil {
-			t.Fatalf("stat %s: %v", parent, err)
-		}
-		if info.Mode().Perm()&0o001 != 0 {
-			return
-		}
-		if err := os.Chmod(parent, 0o755); err != nil {
-			t.Fatalf("chmod %s: %v", parent, err)
-		}
-		path = parent
+	if runtime.GOOS == "windows" {
+		return t.TempDir()
 	}
+
+	candidates := []string{os.TempDir()}
+	if filepath.Clean(os.TempDir()) != "/tmp" {
+		candidates = append(candidates, "/tmp")
+	}
+	for _, base := range candidates {
+		if ensureServicePathTraversable(filepath.Join(base, "probe")) != nil {
+			continue
+		}
+		dir, err := os.MkdirTemp(base, "mc-dad-service-test-*")
+		if err != nil {
+			continue
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(dir) })
+		if err := os.Chmod(dir, 0o755); err != nil {
+			t.Fatalf("chmod %s: %v", dir, err)
+		}
+		return dir
+	}
+	t.Skip("no world-traversable temp directory available for service path test")
+	return ""
 }
 
 func TestSystemdInstallCreatesDedicatedUser(t *testing.T) {
@@ -119,12 +122,8 @@ func TestSystemdInstallCreatesDedicatedUser(t *testing.T) {
 	runner.ErrorMap["id [minecraft]"] = errors.New("no such user")
 
 	cfg := config.DefaultConfig()
-	cfg.Dir = t.TempDir()
+	cfg.Dir = traversableTempDir(t)
 	cfg.SessionName = "minecraft"
-	chmodAncestorsTraversable(t, cfg.Dir)
-	if err := os.MkdirAll(cfg.Dir, 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
 
 	mgr := &systemdManager{runner: runner, cfg: cfg}
 	if err := mgr.Install(cfg); err != nil {
