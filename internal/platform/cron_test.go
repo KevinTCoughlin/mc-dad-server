@@ -99,7 +99,7 @@ func TestSetupCronBackupRejectsControlChars(t *testing.T) {
 	t.Parallel()
 
 	runner := &crontabCaptureRunner{MockRunner: NewMockRunner()}
-	badDir := filepath.Join(t.TempDir(), "mc\n* * * * * /bin/true")
+	badDir := filepath.Join(t.TempDir(), "mc\n* * * * * true")
 	err := SetupCronBackup(t.Context(), runner, badDir)
 	if err == nil {
 		t.Fatal("expected error for serverDir containing newline")

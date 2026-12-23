@@ -532,7 +532,11 @@ func TestDeployComposeQuotesTheMOTD(t *testing.T) {
 func TestDeployAppleContainerEscapesPlistXML(t *testing.T) {
 	d := setupTestFS(t)
 
-	dir := filepath.Join(t.TempDir(), "Mom & Dad <mc>")
+	subdir := "Mom & Dad <mc>"
+	if runtime.GOOS == "windows" {
+		subdir = "Mom & Dad 'mc'"
+	}
+	dir := filepath.Join(t.TempDir(), subdir)
 	cfg := config.DefaultConfig()
 	paths := AppleContainerPaths{
 		EnvFile:    filepath.Join(dir, ".env"),

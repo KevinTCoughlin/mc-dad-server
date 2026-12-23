@@ -213,14 +213,13 @@ func unzipWithLimit(src, dest string, maxBytes int64) error {
 	cleanDest := filepath.Clean(dest)
 	var written int64
 	for _, f := range r.File {
-		path := filepath.Join(cleanDest, f.Name)
-		cleanPath := filepath.Clean(path)
+		cleanPath := filepath.Clean(filepath.Join(cleanDest, f.Name))
 
 		// A root directory entry ("." or "./", as `zip -r map.zip .` writes)
 		// cleans to dest itself; create dest and continue without triggering
 		// the zip-slip check below.
 		if cleanPath == cleanDest && f.FileInfo().IsDir() {
-			if err := os.MkdirAll(cleanPath, 0o755); err != nil {
+			if err := os.MkdirAll(cleanDest, 0o755); err != nil {
 				return err
 			}
 			continue
@@ -232,7 +231,7 @@ func unzipWithLimit(src, dest string, maxBytes int64) error {
 		}
 
 		if f.FileInfo().IsDir() {
-			if err := os.MkdirAll(path, 0o755); err != nil {
+			if err := os.MkdirAll(cleanPath, 0o755); err != nil {
 				return err
 			}
 			continue
@@ -246,7 +245,7 @@ func unzipWithLimit(src, dest string, maxBytes int64) error {
 			return fmt.Errorf("archive declares more than the %d byte extraction limit", maxBytes)
 		}
 
-		n, err := extractFile(f, path, remaining)
+		n, err := extractFile(f, cleanPath, remaining)
 		written += n
 		if err != nil {
 			return err
