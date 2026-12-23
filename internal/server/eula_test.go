@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -88,6 +89,9 @@ func TestEnsureEULAOverwritesFalseWhenAccepted(t *testing.T) {
 }
 
 func TestEnsureEULAReportsOpenError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not enforce POSIX chmod 000 read permissions")
+	}
 	if os.Geteuid() == 0 {
 		t.Skip("root can read chmod 000 files")
 	}
