@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/KevinTCoughlin/mc-dad-server/internal/properties"
 	"github.com/KevinTCoughlin/mc-dad-server/internal/ui"
 )
 
@@ -109,7 +110,16 @@ func findWorldDirs(serverDir string) []string {
 		return found
 	}
 	for _, e := range entries { // ReadDir sorts by name
-		if !e.IsDir() || seen[e.Name()] {
+		if seen[e.Name()] {
+			continue
+		}
+		isDir := e.IsDir()
+		if !isDir && e.Type()&os.ModeSymlink != 0 {
+			if info, err := os.Stat(filepath.Join(serverDir, e.Name())); err == nil {
+				isDir = info.IsDir()
+			}
+		}
+		if !isDir {
 			continue
 		}
 		if _, err := os.Stat(filepath.Join(serverDir, e.Name(), "level.dat")); err == nil {
@@ -125,12 +135,11 @@ func levelName(serverDir string) string {
 	if err != nil {
 		return "world"
 	}
-	name := ""
-	for line := range strings.SplitSeq(string(data), "\n") {
-		if after, ok := strings.CutPrefix(strings.TrimSpace(line), "level-name="); ok {
-			name = strings.TrimSpace(after) // the last one wins, as in Java's Properties
-		}
+	raw, ok := properties.Value(string(data), "level-name")
+	if !ok {
+		return "world"
 	}
+	name := strings.TrimSpace(raw)
 	// A level-name that leaves serverDir is not a directory to back up.
 	// "/" passes the Base check (Base("/") is "/") and made the server
 	// directory itself, backups included, the world to archive.

@@ -1,7 +1,9 @@
 package platform
 
 import (
+	"encoding/xml"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -181,5 +183,60 @@ func TestSystemdTemplatesKeepHardening(t *testing.T) {
 				t.Errorf("%s missing %s", path, want)
 			}
 		}
+	}
+}
+
+func TestLaunchdInstallEscapesXMLSpecialChars(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	plistPath := filepath.Join(dir, "LaunchAgents", "com.mc-dad-server.minecraft.plist")
+	cfg := config.DefaultConfig()
+	cfg.Dir = filepath.Join(dir, "Mom & Dad <server>")
+
+	mgr := &launchdManager{
+		runner:    NewMockRunner(),
+		cfg:       cfg,
+		plistPath: plistPath,
+	}
+	if err := mgr.Install(cfg); err != nil {
+		t.Fatalf("Install() error = %v", err)
+	}
+
+	data, err := os.ReadFile(plistPath)
+	if err != nil {
+		t.Fatalf("reading plist: %v", err)
+	}
+	dec := xml.NewDecoder(strings.NewReader(string(data)))
+	var stringsFound []string
+	var inString bool
+	for {
+		tok, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("generated launchd plist is not valid XML: %v\n%s", err, data)
+		}
+		switch tok := tok.(type) {
+		case xml.StartElement:
+			inString = tok.Name.Local == "string"
+		case xml.EndElement:
+			inString = false
+		case xml.CharData:
+			if inString {
+				stringsFound = append(stringsFound, string(tok))
+			}
+		}
+	}
+	wantStart := cfg.Dir + "/start.sh"
+	foundStart := false
+	for _, s := range stringsFound {
+		if s == wantStart {
+			foundStart = true
+		}
+	}
+	if !foundStart {
+		t.Errorf("decoded XML strings = %q, want %q", stringsFound, wantStart)
 	}
 }

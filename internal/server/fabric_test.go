@@ -148,6 +148,37 @@ func TestFabricDownloadVerifiesStrongestChecksum(t *testing.T) {
 	})
 }
 
+func TestFabricDownloadPassesDestDirToInstaller(t *testing.T) {
+	dir := t.TempDir()
+	runner := serveFabric(t, "installer", nil, nil)
+
+	if err := FabricDownload(t.Context(), "1.21.4", dir, runner, ui.New(false)); err != nil {
+		t.Fatalf("FabricDownload() error = %v", err)
+	}
+
+	var javaArgs []string
+	for _, cmd := range runner.Commands {
+		if cmd.Name == "java" {
+			javaArgs = cmd.Args
+			break
+		}
+	}
+	if len(javaArgs) == 0 {
+		t.Fatal("expected java command to run")
+	}
+
+	foundDir := false
+	for i := 0; i+1 < len(javaArgs); i++ {
+		if javaArgs[i] == "-dir" && javaArgs[i+1] == dir {
+			foundDir = true
+			break
+		}
+	}
+	if !foundDir {
+		t.Fatalf("java args = %v, want -dir %q so Fabric installs into destDir instead of CWD", javaArgs, dir)
+	}
+}
+
 func serveFabric(t *testing.T, jarBody string, sums map[string]string, statuses map[string]int) *platform.MockRunner {
 	t.Helper()
 	mux := http.NewServeMux()

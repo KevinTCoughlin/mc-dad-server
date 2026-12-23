@@ -72,7 +72,7 @@ func FabricDownload(ctx context.Context, version, destDir string, runner platfor
 		mcVersion = "" // Fabric installer uses latest by default
 	}
 
-	args := []string{"-jar", installerPath, "server", "-downloadMinecraft"}
+	args := []string{"-jar", installerPath, "server", "-dir", destDir, "-downloadMinecraft"}
 	if mcVersion != "" {
 		args = append(args, "-mcversion", mcVersion)
 	}

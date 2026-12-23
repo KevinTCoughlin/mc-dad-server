@@ -58,14 +58,9 @@ func RunVote(ctx context.Context, cfg *Config) (*Result, error) {
 		return nil, fmt.Errorf("no maps available for voting")
 	}
 
-	cfg.Output.Info("Starting map vote with %d candidates for %s", len(candidates), cfg.Duration)
-
-	// Broadcast vote options.
-	if err := broadcastVoteStart(ctx, cfg.Manager, candidates, int(cfg.Duration.Seconds())); err != nil {
-		return nil, fmt.Errorf("broadcasting vote: %w", err)
-	}
-
-	// Start tailing the log.
+	// Start tailing the log before broadcasting the vote so a missing or
+	// unreadable log fails before messaging players, and early chat replies
+	// are not missed between broadcast and seek.
 	logPath := filepath.Join(cfg.ServerDir, "logs", "latest.log")
 	voteCtx, cancel := context.WithTimeout(ctx, cfg.Duration)
 	defer cancel()
@@ -75,14 +70,27 @@ func RunVote(ctx context.Context, cfg *Config) (*Result, error) {
 		return nil, fmt.Errorf("tailing log: %w", err)
 	}
 
+	cfg.Output.Info("Starting map vote with %d candidates for %s", len(candidates), cfg.Duration)
+
+	// Broadcast vote options.
+	if err := broadcastVoteStart(ctx, cfg.Manager, candidates, int(cfg.Duration.Seconds())); err != nil {
+		return nil, fmt.Errorf("broadcasting vote: %w", err)
+	}
+
 	// Collect votes.
 	var mu sync.Mutex
 	playerVotes := make(map[string]int) // player -> choice index (1-based)
 
-	// Schedule reminders.
-	go sendReminders(voteCtx, cfg.Manager, candidates, cfg.Duration)
+	// Schedule reminders and wait for the goroutine before broadcasting
+	// results or returning to a caller that may close Manager.
+	var reminderWG sync.WaitGroup
+	reminderWG.Add(1)
+	go func() {
+		defer reminderWG.Done()
+		sendReminders(voteCtx, cfg.Manager, candidates, cfg.Duration)
+	}()
 
-	// Read votes until timeout.
+	// Read votes until timeout or cancellation.
 	for line := range lines {
 		player, msg, ok := ParseChatMessage(line)
 		if !ok {
@@ -97,6 +105,12 @@ func RunVote(ctx context.Context, cfg *Config) (*Result, error) {
 		playerVotes[player] = choice
 		mu.Unlock()
 		cfg.Output.Info("%s voted for [%d] %s", player, choice, candidates[choice-1])
+	}
+
+	cancel()
+	reminderWG.Wait()
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	// Tally.

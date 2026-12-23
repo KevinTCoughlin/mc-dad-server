@@ -1,8 +1,13 @@
 package license
 
 import (
+	"context"
 	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestSignCache_NilResponse(t *testing.T) {
@@ -121,4 +126,128 @@ func equal(a, b []byte) bool {
 		}
 	}
 	return true
+}
+
+func TestManagerValidateDifferentKeyClearsStaleInstance(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(ValidationResponse{
+			Valid:      true,
+			LicenseKey: Key{Status: StatusActive, Key: "KEY-NEW"},
+		})
+	}))
+	defer srv.Close()
+
+	mgr := NewManager(t.TempDir())
+	mgr.client.baseURL = srv.URL
+	mgr.client.httpClient = srv.Client()
+
+	oldResp := &ValidationResponse{
+		Valid:      true,
+		LicenseKey: Key{Status: StatusActive, Key: "KEY-OLD"},
+		Instance:   Instance{ID: "inst-old", Name: "old-box"},
+	}
+	if err := mgr.Save(&StoredLicense{
+		LicenseKey:     "KEY-OLD",
+		InstanceID:     "inst-old",
+		InstanceName:   "old-box",
+		LastValidated:  time.Now(),
+		CachedResponse: oldResp,
+		CacheHMAC:      signCacheHex(oldResp),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := mgr.Validate(context.Background(), "KEY-NEW")
+	if err != nil {
+		t.Fatalf("Validate(KEY-NEW) error: %v", err)
+	}
+	if !resp.IsValid() {
+		t.Fatalf("Validate(KEY-NEW) returned invalid response: %+v", resp)
+	}
+
+	stored, err := mgr.Load()
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+	if stored.LicenseKey != "KEY-NEW" {
+		t.Fatalf("stored LicenseKey = %q, want KEY-NEW", stored.LicenseKey)
+	}
+	if stored.InstanceID != "" || stored.InstanceName != "" {
+		t.Fatalf("stale instance leaked across keys: ID=%q Name=%q, want empty", stored.InstanceID, stored.InstanceName)
+	}
+}
+
+func TestManagerValidateInvalidDifferentKeyPreservesStoredLicense(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_ = json.NewEncoder(w).Encode(ValidationResponse{
+			Valid: false,
+			Error: "license_key not found.",
+		})
+	}))
+	defer srv.Close()
+
+	mgr := NewManager(t.TempDir())
+	mgr.client.baseURL = srv.URL
+	mgr.client.httpClient = srv.Client()
+
+	oldResp := &ValidationResponse{
+		Valid:      true,
+		LicenseKey: Key{Status: StatusActive, Key: "KEY-OLD"},
+		Instance:   Instance{ID: "inst-old", Name: "old-box"},
+	}
+	if err := mgr.Save(&StoredLicense{
+		LicenseKey:     "KEY-OLD",
+		InstanceID:     "inst-old",
+		InstanceName:   "old-box",
+		LastValidated:  time.Now(),
+		CachedResponse: oldResp,
+		CacheHMAC:      signCacheHex(oldResp),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := mgr.Validate(context.Background(), "TYPO-KEY")
+	if err != nil {
+		t.Fatalf("Validate(TYPO-KEY) unexpected error: %v", err)
+	}
+	if resp.IsValid() {
+		t.Fatalf("Validate(TYPO-KEY) unexpectedly valid")
+	}
+
+	stored, err := mgr.Load()
+	if err != nil {
+		t.Fatalf("Load() error: %v", err)
+	}
+	if stored == nil || stored.LicenseKey != "KEY-OLD" || stored.InstanceID != "inst-old" {
+		t.Fatalf("existing stored license was overwritten: %+v", stored)
+	}
+}
+
+func TestManagerValidateOfflineIgnoresInvalidCachedResponse(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	mgr := NewManager(t.TempDir())
+	mgr.client.baseURL = srv.URL
+	mgr.client.httpClient = srv.Client()
+
+	expiredResp := &ValidationResponse{
+		Valid:      false,
+		LicenseKey: Key{Status: StatusExpired, Key: "KEY-EXP"},
+	}
+	if err := mgr.Save(&StoredLicense{
+		LicenseKey:     "KEY-EXP",
+		LastValidated:  time.Now().Add(-48 * time.Hour),
+		CachedResponse: expiredResp,
+		CacheHMAC:      signCacheHex(expiredResp),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if resp, err := mgr.Validate(context.Background(), "KEY-EXP"); err == nil {
+		t.Fatalf("Validate(KEY-EXP) offline returned invalid cached response with nil error: %+v", resp)
+	}
 }

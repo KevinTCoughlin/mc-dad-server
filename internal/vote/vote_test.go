@@ -1,8 +1,18 @@
 package vote
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/KevinTCoughlin/mc-dad-server/internal/ui"
 )
 
 func TestParseChatMessage(t *testing.T) {
@@ -169,4 +179,154 @@ func TestPickWinner(t *testing.T) {
 			}
 		}
 	})
+}
+
+type fakeVoteManager struct {
+	mu        sync.Mutex
+	commands  []string
+	onCommand func(ctx context.Context, cmd string) error
+}
+
+func (m *fakeVoteManager) IsRunning(context.Context) bool { return true }
+func (m *fakeVoteManager) Launch(context.Context) error   { return nil }
+func (m *fakeVoteManager) Stop(context.Context) error     { return nil }
+func (m *fakeVoteManager) Session() string                { return "minecraft" }
+
+func (m *fakeVoteManager) SendCommand(ctx context.Context, cmd string) error {
+	m.mu.Lock()
+	m.commands = append(m.commands, cmd)
+	cb := m.onCommand
+	m.mu.Unlock()
+	if cb != nil {
+		return cb(ctx, cmd)
+	}
+	return nil
+}
+
+func (m *fakeVoteManager) recorded() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]string, len(m.commands))
+	copy(out, m.commands)
+	return out
+}
+
+func TestRunVoteMissingLogDoesNotBroadcastStart(t *testing.T) {
+	mgr := &fakeVoteManager{}
+	var buf bytes.Buffer
+
+	_, err := RunVote(context.Background(), &Config{
+		Maps:       []string{"parkour-spiral", "parkour-volcano"},
+		Duration:   50 * time.Millisecond,
+		MaxChoices: 2,
+		ServerDir:  t.TempDir(), // no logs/latest.log
+		Manager:    mgr,
+		Output:     ui.NewWriter(&buf, false),
+	})
+	if err == nil {
+		t.Fatal("expected error when logs/latest.log is missing")
+	}
+	if cmds := mgr.recorded(); len(cmds) != 0 {
+		t.Fatalf("RunVote broadcast %d commands before failing to open log: %v", len(cmds), cmds)
+	}
+}
+
+func TestRunVoteCancelledContextAbortsWithoutResultsOrTeleport(t *testing.T) {
+	dir := t.TempDir()
+	logsDir := filepath.Join(dir, "logs")
+	if err := os.MkdirAll(logsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(logsDir, "latest.log"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	mgr := &fakeVoteManager{
+		onCommand: func(_ context.Context, cmd string) error {
+			if strings.Contains(cmd, "Voting ends in") {
+				cancel()
+			}
+			return nil
+		},
+	}
+
+	var buf bytes.Buffer
+	res, err := RunVote(ctx, &Config{
+		Maps:       []string{"parkour-spiral", "parkour-volcano"},
+		Duration:   10 * time.Second,
+		MaxChoices: 2,
+		ServerDir:  dir,
+		Manager:    mgr,
+		Output:     ui.NewWriter(&buf, false),
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if res != nil {
+		t.Fatalf("result = %+v, want nil on cancelled vote", res)
+	}
+	for _, cmd := range mgr.recorded() {
+		if strings.Contains(cmd, "RESULTS") || strings.Contains(cmd, "mv tp") || strings.Contains(cmd, "Loading ") {
+			t.Errorf("cancelled vote still sent post-vote command: %s", cmd)
+		}
+	}
+}
+
+func TestRunVoteWaitsForReminderGoroutineOnCancel(t *testing.T) {
+	dir := t.TempDir()
+	logsDir := filepath.Join(dir, "logs")
+	if err := os.MkdirAll(logsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(logsDir, "latest.log"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	reminderStarted := make(chan struct{})
+	releaseReminder := make(chan struct{})
+	mgr := &fakeVoteManager{
+		onCommand: func(_ context.Context, cmd string) error {
+			if strings.Contains(cmd, "Vote reminder!") {
+				close(reminderStarted)
+				<-releaseReminder
+			}
+			return nil
+		},
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		var buf bytes.Buffer
+		_, err := RunVote(ctx, &Config{
+			Maps:       []string{"parkour-spiral", "parkour-volcano"},
+			Duration:   200 * time.Millisecond,
+			MaxChoices: 2,
+			ServerDir:  dir,
+			Manager:    mgr,
+			Output:     ui.NewWriter(&buf, false),
+		})
+		done <- err
+	}()
+
+	<-reminderStarted
+	cancel()
+
+	// RunVote must not return while sendReminders is still using Manager.
+	select {
+	case err := <-done:
+		close(releaseReminder)
+		t.Fatalf("RunVote returned (%v) while reminder goroutine was still running", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	close(releaseReminder)
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
 }

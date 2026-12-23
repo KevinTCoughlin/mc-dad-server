@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -90,6 +91,57 @@ func TestHangarSourceStripsQuotesFromVersion(t *testing.T) {
 	want := srv.URL + "/api/v1/projects/WorldEdit/versions/7.3.0/PAPER/download"
 	if src.url != want {
 		t.Fatalf("url = %q, want %q (quotes must be stripped from the version)", src.url, want)
+	}
+}
+
+func TestHangarSourceEscapesSpecialCharactersInVersion(t *testing.T) {
+	const rawVersion = "7.3.12-beta #1?rc=2"
+	escapedVersion := url.PathEscape(rawVersion)
+	wantMetaPath := "/api/v1/projects/WorldEdit/versions/" + escapedVersion
+	wantDownloadPath := wantMetaPath + "/PAPER/download"
+
+	var downloaded bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.EscapedPath() == "/api/v1/projects/WorldEdit/latestrelease":
+			_ = json.NewEncoder(w).Encode(rawVersion)
+		case r.URL.EscapedPath() == wantMetaPath && r.URL.RawQuery == "":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"downloads": map[string]any{
+					"PAPER": map[string]any{
+						"fileInfo": map[string]any{"name": "worldedit.jar", "sha256Hash": "deadbeef"},
+					},
+				},
+			})
+		case r.URL.EscapedPath() == wantDownloadPath && r.URL.RawQuery == "":
+			downloaded = true
+			_, _ = w.Write(jarBody())
+		default:
+			http.Error(w, "unexpected request: "+r.URL.RequestURI(), http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	origBase := hangarAPIBase
+	hangarAPIBase = srv.URL + "/api/v1"
+	t.Cleanup(func() { hangarAPIBase = origBase })
+
+	src, err := hangarSource(t.Context(), "WorldEdit")
+	if err != nil {
+		t.Fatalf("hangarSource() unexpected error: %v", err)
+	}
+	if src.expected.SHA256 != "deadbeef" {
+		t.Fatalf("sha256 = %q, want deadbeef", src.expected.SHA256)
+	}
+	wantURL := srv.URL + wantDownloadPath
+	if src.url != wantURL {
+		t.Fatalf("url = %q, want %q", src.url, wantURL)
+	}
+	if _, err := get(t.Context(), src.url); err != nil {
+		t.Fatalf("fetching resolved download url %q failed: %v", src.url, err)
+	}
+	if !downloaded {
+		t.Fatal("download endpoint was not reached")
 	}
 }
 

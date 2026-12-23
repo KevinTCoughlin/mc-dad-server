@@ -97,14 +97,22 @@ func (m *Manager) Validate(ctx context.Context, licenseKey string) (*ValidationR
 	resp, err := m.client.Validate(ctx, licenseKey, instanceID)
 	if err != nil {
 		// If offline and we have a valid cached response, use it
-		if stored != nil && stored.CachedResponse != nil && stored.LicenseKey == licenseKey && verifyCacheHMAC(stored) {
+		if stored != nil && stored.CachedResponse != nil && stored.LicenseKey == licenseKey && verifyCacheHMAC(stored) && stored.CachedResponse.IsValid() {
 			return stored.CachedResponse, nil
 		}
 		return nil, fmt.Errorf("validating license: %w", err)
 	}
 
-	// Update stored license
-	if stored == nil {
+	// Don't overwrite an existing stored license (or create one) when
+	// validating a different/new key that turns out to be invalid.
+	sameStoredKey := stored != nil && stored.LicenseKey == licenseKey
+	if !sameStoredKey && !resp.IsValid() {
+		return resp, nil
+	}
+
+	// Update stored license; start fresh when switching to a different key so
+	// the previous key's InstanceID/InstanceName never leak onto it.
+	if !sameStoredKey {
 		stored = &StoredLicense{}
 	}
 	stored.LicenseKey = licenseKey

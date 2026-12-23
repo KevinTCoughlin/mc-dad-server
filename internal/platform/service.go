@@ -1,7 +1,9 @@
 package platform
 
 import (
+	"bytes"
 	"context"
+	"encoding/xml"
 	"fmt"
 	"os"
 	"os/user"
@@ -216,6 +218,7 @@ func (m *launchdManager) Install(cfg *config.ServerConfig) error {
 	output := ui.Default()
 	output.Step("Setting Up LaunchAgent (macOS)")
 
+	escapedDir := xmlEscape(cfg.Dir)
 	plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -239,7 +242,7 @@ func (m *launchdManager) Install(cfg *config.ServerConfig) error {
     <string>%s/logs/launchd-stderr.log</string>
 </dict>
 </plist>
-`, cfg.Dir, cfg.Dir, cfg.Dir, cfg.Dir)
+`, escapedDir, escapedDir, escapedDir, escapedDir)
 
 	dir := filepath.Dir(m.plistPath)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -271,4 +274,10 @@ func (m *launchdManager) Stop() error {
 func (m *launchdManager) Status() (string, error) {
 	out, err := m.runner.RunWithOutput(context.Background(), "launchctl", "list", "com.mc-dad-server.minecraft")
 	return string(out), err
+}
+
+func xmlEscape(s string) string {
+	var buf bytes.Buffer
+	_ = xml.EscapeText(&buf, []byte(s))
+	return buf.String()
 }

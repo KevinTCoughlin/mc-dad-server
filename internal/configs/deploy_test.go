@@ -1,6 +1,9 @@
 package configs
 
 import (
+	"encoding/xml"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -523,5 +526,124 @@ func TestDeployComposeQuotesTheMOTD(t *testing.T) {
 	}
 	if want := `MOTD: "The \"Coughlin\" Server \\u00a7a"`; !strings.Contains(string(data), want) {
 		t.Errorf("compose.yml lacks %s:\n%s", want, data)
+	}
+}
+
+func TestDeployAppleContainerEscapesPlistXML(t *testing.T) {
+	d := setupTestFS(t)
+
+	subdir := "Mom & Dad <mc>"
+	if runtime.GOOS == "windows" {
+		subdir = "Mom & Dad 'mc'"
+	}
+	dir := filepath.Join(t.TempDir(), subdir)
+	cfg := config.DefaultConfig()
+	paths := AppleContainerPaths{
+		EnvFile:    filepath.Join(dir, ".env"),
+		ScriptPath: filepath.Join(dir, "bin", "run-container.sh"),
+		PlistPath:  filepath.Join(dir, "LaunchAgents", "com.example.mc.plist"),
+		LogDir:     filepath.Join(dir, "Logs"),
+	}
+	if err := d.DeployAppleContainer(cfg, &paths, "com.example.mc"); err != nil {
+		t.Fatalf("DeployAppleContainer() error: %v", err)
+	}
+
+	data, err := os.ReadFile(paths.PlistPath)
+	if err != nil {
+		t.Fatalf("reading plist: %v", err)
+	}
+	dec := xml.NewDecoder(strings.NewReader(string(data)))
+	var stringsFound []string
+	var inString bool
+	for {
+		tok, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("generated Apple container plist is not valid XML: %v\n%s", err, data)
+		}
+		switch tok := tok.(type) {
+		case xml.StartElement:
+			inString = tok.Name.Local == "string"
+		case xml.EndElement:
+			inString = false
+		case xml.CharData:
+			if inString {
+				stringsFound = append(stringsFound, string(tok))
+			}
+		}
+	}
+	foundScript := false
+	for _, s := range stringsFound {
+		if s == paths.ScriptPath {
+			foundScript = true
+		}
+	}
+	if !foundScript {
+		t.Errorf("decoded XML strings = %q, want %q", stringsFound, paths.ScriptPath)
+	}
+}
+
+func TestDeployComposeQuotesVersion(t *testing.T) {
+	d := setupTestFS(t)
+	dir := t.TempDir()
+	cfg := config.DefaultConfig()
+	cfg.Dir = dir
+	cfg.ServerType = "vanilla"
+	cfg.Version = "1.21.4\"\n      RCON_PASSWORD: \"injected"
+
+	if err := d.DeployCompose(cfg, dir); err != nil {
+		t.Fatalf("d.DeployCompose() error: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "compose.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(data)
+	want := `VERSION: "1.21.4\"\n      RCON_PASSWORD: \"injected"`
+	if !strings.Contains(content, want) {
+		t.Errorf("compose.yml did not YAML-quote VERSION:\n%s", content)
+	}
+	for _, line := range strings.Split(content, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "RCON_PASSWORD:") {
+			t.Fatalf("VERSION injected a separate YAML environment key:\n%s", content)
+		}
+	}
+}
+
+func TestDeployAppleContainerPlistValidXMLWithDoubleHyphenPath(t *testing.T) {
+	d := setupTestFS(t)
+
+	dir := filepath.Join(t.TempDir(), "mc--server")
+	cfg := config.DefaultConfig()
+	paths := AppleContainerPaths{
+		EnvFile:    filepath.Join(dir, ".env"),
+		ScriptPath: filepath.Join(dir, "bin", "run-container.sh"),
+		PlistPath:  filepath.Join(dir, "LaunchAgents", "com.example--mc.plist"),
+		LogDir:     filepath.Join(dir, "Logs"),
+	}
+	if err := d.DeployAppleContainer(cfg, &paths, "com.example--mc"); err != nil {
+		t.Fatalf("DeployAppleContainer() error: %v", err)
+	}
+
+	data, err := os.ReadFile(paths.PlistPath)
+	if err != nil {
+		t.Fatalf("reading plist: %v", err)
+	}
+	dec := xml.NewDecoder(strings.NewReader(string(data)))
+	for {
+		tok, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("generated Apple container plist is not valid XML: %v\n%s", err, data)
+		}
+		if comment, ok := tok.(xml.Comment); ok {
+			if strings.Contains(string(comment), "--") || strings.HasSuffix(string(comment), "-") {
+				t.Fatalf("XML comment contains illegal '--' or trailing '-' per XML 1.0 §2.5: %q", string(comment))
+			}
+		}
 	}
 }

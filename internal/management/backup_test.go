@@ -308,13 +308,24 @@ func TestFindWorldDirsFollowsLevelNameAndLevelDat(t *testing.T) {
 
 func TestLevelNameRejectsPathsOutsideTheServerDir(t *testing.T) {
 	for props, want := range map[string]string{
-		"":                             "world",
-		"level-name=\n":                "world",
-		"level-name=../etc\n":          "world",
-		"level-name=a/b\n":             "world",
-		"level-name=/\n":               "world",
-		"level-name= hub \n":           "hub",
-		"level-name=a\nlevel-name=b\n": "b",
+		"":                                     "world",
+		"level-name=\n":                        "world",
+		"level-name=../etc\n":                  "world",
+		"level-name=a/b\n":                     "world",
+		"level-name=/\n":                       "world",
+		"level-name= hub \n":                   "hub",
+		"level-name=a\nlevel-name=b\n":         "b",
+		"level-name = survival\n":              "survival",
+		"level-name:survival\n":                "survival",
+		"level-name survival\n":                "survival",
+		"level-name=dad\\:world\n":             "dad:world",
+		"level-name=world\\=2\n":               "world=2",
+		"level-name=surv\\\n  ival\n":          "survival",
+		"level-name=caf\\u00e9\n":              "café",
+		"level-name=..\\u002fetc\n":            "world",
+		"level-name=foo\\u005cbar\n":           "world",
+		"level-name=\\u00zz\n":                 "world",
+		"#level-name=ignored\nlevel-name=ok\n": "ok",
 	} {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "server.properties"), []byte(props), 0o644); err != nil {
@@ -408,6 +419,41 @@ func TestBackupFollowsALinkedWorldAndKeepsLinksInIt(t *testing.T) {
 	}
 	if got := names["world/level.dat_link"]; got != filepath.Join(elsewhere, "level.dat") {
 		t.Errorf("link in the world archived with target %q, want %q", got, filepath.Join(elsewhere, "level.dat"))
+	}
+}
+
+// A Multiverse or parkour world symlinked into serverDir (discovered via
+// level.dat rather than level-name) must be found and archived just like a
+// symlinked primary world.
+func TestBackupFollowsALinkedMultiverseWorld(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "world"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := filepath.Join(t.TempDir(), "parkour-spiral")
+	if err := os.MkdirAll(filepath.Join(elsewhere, "region"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(elsewhere, "level.dat"), []byte("pk"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, filepath.Join(dir, "parkour-spiral")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	got := findWorldDirs(dir)
+	if !slices.Contains(got, "parkour-spiral") {
+		t.Fatalf("findWorldDirs = %v, want it to include symlinked world parkour-spiral", got)
+	}
+
+	if err := Backup(context.Background(), dir, 3, &recordingManager{}, ui.New(false)); err != nil {
+		t.Fatalf("backing up with a linked Multiverse world: %v", err)
+	}
+	names := archiveNames(t, dir)
+	for _, want := range []string{"world", "parkour-spiral", "parkour-spiral/level.dat", "parkour-spiral/region"} {
+		if _, ok := names[want]; !ok {
+			t.Errorf("archive lacks %s: %v", want, names)
+		}
 	}
 }
 
