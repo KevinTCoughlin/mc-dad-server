@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Paper 26.3 installs require build 278 or newer (was 277).
+- Geyser 2.12.2 build 1352. The Floodgate pin stays at 2.2.5 build 141, the 26.3 release. Floodgate 2.2.5 build 143 is the 26.4 update.
 - Geyser 2.12.2 build 1351. The Floodgate pin stays at 2.2.5 build 141, the 26.3 release. Floodgate 2.2.5 build 143 is the 26.4 update.
 - CodeQL and the dev container now build with the repo Go toolchain (`go1.28rc1`). Slice appends and `Target` returns omit repeated composite-literal type names where Go 1.28 can infer them.
 - CI and `just` typecheck (`bun check`) and lint (`bun lint`) the Bun scripting sidecar runtime, scripts, and tests.

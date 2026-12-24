@@ -34,7 +34,7 @@ const DefaultPaperVersion = "26.3"
 // cancelled PotionSplashEvent from extinguishing fire, and build 233 samples
 // the full respawn-radius square. Those fixes are included in this floor.
 // Keep this in sync with PAPER_MIN_BUILD in the Containerfile.
-const MinPaperBuild = 277
+const MinPaperBuild = 278
 
 // OptInPaperVersion is a release newer than DefaultPaperVersion that is
 // installed only when it is named explicitly (--mc-version 26.4). Paper marks
