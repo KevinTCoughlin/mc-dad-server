@@ -33,6 +33,47 @@ test("closing the store ends the sessions that are open", () => {
   }
 });
 
+test("stopping the server ends open player sessions so uptime stops accruing and rejoins are recorded", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mcd-stats-stop-"));
+  try {
+    const path = join(dir, "admin.sqlite");
+    const t0 = new Date("2026-01-01T00:00:00Z");
+    const tStop = new Date(t0.getTime() + 60_000);
+    const tDownCheck = new Date(t0.getTime() + 3_600_000);
+    const tRestart = new Date(t0.getTime() + 3_660_000);
+    const tLeave = new Date(tRestart.getTime() + 45_000);
+
+    const stats = new StatsStore(path);
+    stats.recordServerStart(t0);
+    stats.recordPlayerJoin("Steve", t0);
+    stats.recordServerStop(tStop);
+
+    // While the server is stopped, player uptime must not keep growing.
+    expect(stats.getSummary(tDownCheck)).toEqual({
+      totalPlayerSeconds: 60,
+      totalServerSeconds: 60,
+      playerSessions: 1,
+      serverSessions: 1,
+    });
+
+    // When the server starts again and Steve rejoins, a second session is recorded.
+    stats.recordServerStart(tRestart);
+    stats.recordPlayerJoin("Steve", tRestart);
+    stats.recordPlayerLeave("Steve", tLeave);
+    stats.recordServerStop(tLeave);
+
+    expect(stats.getSummary(tLeave)).toEqual({
+      totalPlayerSeconds: 105,
+      totalServerSeconds: 105,
+      playerSessions: 2,
+      serverSessions: 2,
+    });
+    stats.close(tLeave);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a sidecar stopped with SIGTERM keeps the uptime of the sessions it had open", async () => {
   const sidecar = await startSidecar();
   try {
