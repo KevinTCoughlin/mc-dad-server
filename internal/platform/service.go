@@ -56,7 +56,14 @@ func (m *systemdManager) Install(cfg *config.ServerConfig) error {
 	output := ui.Default()
 	output.Step("Setting Up Systemd Service")
 
-	if err := ensureServicePathTraversable(cfg.Dir); err != nil {
+	absDir, err := filepath.Abs(cfg.Dir)
+	if err != nil {
+		return fmt.Errorf("resolving server directory %s: %w", cfg.Dir, err)
+	}
+	resolved := *cfg
+	resolved.Dir = absDir
+
+	if err := ensureServicePathTraversable(resolved.Dir); err != nil {
 		return err
 	}
 
@@ -70,7 +77,7 @@ func (m *systemdManager) Install(cfg *config.ServerConfig) error {
 		return err
 	}
 
-	unit := systemdUnit(serviceUser, cfg)
+	unit := systemdUnit(serviceUser, &resolved)
 	unitPath := "/etc/systemd/system/minecraft.service"
 	// Staged in a private temp file rather than a predictable /tmp path: the
 	// file is handed to `sudo cp`, so a pre-planted symlink at a guessable
@@ -84,16 +91,16 @@ func (m *systemdManager) Install(cfg *config.ServerConfig) error {
 	if err := m.runner.RunSudo(ctx, "cp", tmpFile, unitPath); err != nil {
 		return fmt.Errorf("installing service file: %w", err)
 	}
-	if err := m.runner.RunSudo(ctx, "chown", "-R", serviceUser+":"+serviceUser, cfg.Dir); err != nil {
-		return fmt.Errorf("giving %s ownership of %s: %w", serviceUser, cfg.Dir, err)
+	if err := m.runner.RunSudo(ctx, "chown", "-R", serviceUser+":"+serviceUser, resolved.Dir); err != nil {
+		return fmt.Errorf("giving %s ownership of %s: %w", serviceUser, resolved.Dir, err)
 	}
 	// Group-writable so the operator, once in the minecraft group, can still
 	// edit configs. Other users get nothing, including the RCON password.
-	if err := m.runner.RunSudo(ctx, "chmod", "-R", "u+rwX,g+rwX,o-rwx", cfg.Dir); err != nil {
-		return fmt.Errorf("setting permissions on %s: %w", cfg.Dir, err)
+	if err := m.runner.RunSudo(ctx, "chmod", "-R", "u+rwX,g+rwX,o-rwx", resolved.Dir); err != nil {
+		return fmt.Errorf("setting permissions on %s: %w", resolved.Dir, err)
 	}
-	if err := m.runner.RunSudo(ctx, "find", cfg.Dir, "-type", "d", "-exec", "chmod", "2770", "{}", "+"); err != nil {
-		return fmt.Errorf("setting directory permissions on %s: %w", cfg.Dir, err)
+	if err := m.runner.RunSudo(ctx, "find", resolved.Dir, "-type", "d", "-exec", "chmod", "2770", "{}", "+"); err != nil {
+		return fmt.Errorf("setting directory permissions on %s: %w", resolved.Dir, err)
 	}
 	addedToGroup := false
 	if u.Username != serviceUser {
@@ -172,7 +179,11 @@ func ensureServiceUser(ctx context.Context, runner CommandRunner) error {
 // would hide the server from the minecraft user, and chmod on that home
 // directory would change more than the server.
 func ensureServicePathTraversable(dir string) error {
-	current := filepath.Clean(dir)
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return fmt.Errorf("resolving %s: %w", dir, err)
+	}
+	current := filepath.Clean(absDir)
 	for {
 		parent := filepath.Dir(current)
 		if parent == current {
