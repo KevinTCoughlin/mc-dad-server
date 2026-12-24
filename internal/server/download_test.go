@@ -395,8 +395,8 @@ func TestMinPaperBuildFor(t *testing.T) {
 		floor   int
 		ok      bool
 	}{
-		{"26.3", 277, true},
-		{"26.3.0", 277, true},
+		{"26.3", 278, true},
+		{"26.3.0", 278, true},
 		{"26.4", 62, true},
 		{"26.4.0", 62, true},
 		{"26.3.1", 0, false},
@@ -417,7 +417,7 @@ func TestPaperDownloadURL_RejectsBuildBeforeFixes(t *testing.T) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v3/projects/paper/versions/26.3/builds/latest", func(w http.ResponseWriter, _ *http.Request) {
-		writePaperBuild(w, 276, "https://fill-data.papermc.io/v1/objects/old/paper-26.3-276.jar")
+		writePaperBuild(w, 277, "https://fill-data.papermc.io/v1/objects/old/paper-26.3-277.jar")
 	})
 
 	srv := httptest.NewServer(mux)
@@ -425,9 +425,9 @@ func TestPaperDownloadURL_RejectsBuildBeforeFixes(t *testing.T) {
 
 	_, err := paperArtifact(context.Background(), "26.3", srv.URL+"/v3")
 	if err == nil {
-		t.Fatal("expected 26.3 build 276 to be refused")
+		t.Fatal("expected 26.3 build 277 to be refused")
 	}
-	if !strings.Contains(err.Error(), "need build 277") {
+	if !strings.Contains(err.Error(), "need build 278") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
@@ -530,7 +530,7 @@ func TestContainerPinsMatchDefaultPaper(t *testing.T) {
 		fmt.Sprintf("SUPPORTED=%q", DefaultPaperVersion),
 		fmt.Sprintf("OPT_IN=%q", OptInPaperVersion),
 		"ARG GEYSER_VERSION=2.12.2",
-		"ARG GEYSER_BUILD=1351",
+		"ARG GEYSER_BUILD=1352",
 		"ARG MULTIVERSE_VERSION=5.8.2",
 		"ARG WORLDEDIT_VERSION=7.4.6",
 	} {
