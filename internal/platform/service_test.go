@@ -87,6 +87,69 @@ func TestEnsureServicePathTraversable(t *testing.T) {
 	}
 }
 
+func TestEnsureServicePathTraversableRelativePath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not enforce Unix directory modes; the systemd unit is Linux-only")
+	}
+	root := traversableTempDir(t)
+
+	blocked := filepath.Join(root, "private")
+	if err := os.Mkdir(blocked, 0o700); err != nil {
+		t.Fatalf("mkdir blocked: %v", err)
+	}
+	if err := os.Chmod(blocked, 0o700); err != nil {
+		t.Fatalf("chmod blocked: %v", err)
+	}
+	child := filepath.Join(blocked, "workspace")
+	if err := os.Mkdir(child, 0o755); err != nil {
+		t.Fatalf("mkdir child: %v", err)
+	}
+	if err := os.Chmod(child, 0o755); err != nil {
+		t.Fatalf("chmod child: %v", err)
+	}
+
+	t.Chdir(child)
+	err := ensureServicePathTraversable("./server")
+	if err == nil {
+		t.Fatal("expected traversal error for relative path inside a 0700 ancestor")
+	}
+	if !strings.Contains(err.Error(), "minecraft") || !strings.Contains(err.Error(), "--dir") {
+		t.Fatalf("error = %q", err)
+	}
+}
+
+func TestSystemdInstallResolvesRelativeDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not enforce Unix directory modes; the systemd unit is Linux-only")
+	}
+	root := traversableTempDir(t)
+	t.Chdir(root)
+
+	runner := NewMockRunner()
+	cfg := config.DefaultConfig()
+	cfg.Dir = "./server"
+	cfg.SessionName = "minecraft"
+
+	mgr := &systemdManager{runner: runner, cfg: cfg}
+	if err := mgr.Install(cfg); err != nil {
+		t.Fatalf("Install() error = %v", err)
+	}
+
+	wantDir, err := filepath.Abs("./server")
+	if err != nil {
+		t.Fatalf("Abs: %v", err)
+	}
+	var chownDir string
+	for _, cmd := range runner.Commands {
+		if cmd.Sudo && cmd.Name == "chown" && len(cmd.Args) >= 3 {
+			chownDir = cmd.Args[2]
+		}
+	}
+	if chownDir != wantDir {
+		t.Fatalf("chown target = %q, want absolute path %q", chownDir, wantDir)
+	}
+}
+
 // traversableTempDir creates a temporary directory whose every ancestor up to
 // the filesystem root has other-execute, without modifying permissions on any
 // pre-existing directory. On macOS (or Linux with a private TMPDIR), os.TempDir

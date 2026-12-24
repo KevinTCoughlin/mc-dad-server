@@ -76,6 +76,12 @@ export class StatsStore {
   }
 
   recordServerStop(at: Date): void {
+    // End any open player sessions when the server stops (e.g., if shutdown or
+    // crash logs no individual "left the game" lines), matching PlayerTracker's
+    // clearing of online players on serverStop.
+    for (const player of Array.from(this.activePlayers.keys())) {
+      this.recordPlayerLeave(player, at);
+    }
     if (this.activeServerSession === null) {
       return;
     }
