@@ -39,7 +39,7 @@ const DEATH_PATTERN = new RegExp(
 );
 
 // Advancement: "PlayerName has made the advancement [Advancement Name]"
-const ADVANCEMENT = new RegExp(`^(${NAME}) has made the advancement \\[(.+)\\]$`);
+const ADVANCEMENT = new RegExp(`^(${NAME}) has made the advancement \\[(.+)\\]$`, "s");
 
 // Server start: "Done (Xs)! For help, type "help""
 const SERVER_START = /^Done \(\d+(?:\.\d+)?s\)! For help, type "help"$/;

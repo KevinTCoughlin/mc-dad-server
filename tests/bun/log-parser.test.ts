@@ -26,6 +26,13 @@ function parse(line: string): Array<Record<string, unknown>> {
 }
 
 describe("LogParser", () => {
+  test("advancement titles preserve Unicode line separators", () => {
+    const advancement = "Stone\u2028Age";
+    expect(parse(logLine(`Steve has made the advancement [${advancement}]`))).toEqual([
+      { event: "playerAdvancement", player: "Steve", advancement },
+    ]);
+  });
+
   test("a malformed startup duration does not signal server start", () => {
     expect(parse(logLine('Done (1.2.3s)! For help, type "help"'))).toEqual([]);
   });
