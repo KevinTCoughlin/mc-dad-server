@@ -25,18 +25,26 @@ func SetupCronBackup(ctx context.Context, runner CommandRunner, serverDir string
 		return fmt.Errorf("server directory %q must not contain control characters", serverDir)
 	}
 
+	absDir, err := filepath.Abs(serverDir)
+	if err != nil {
+		return fmt.Errorf("resolving server directory %s: %w", serverDir, err)
+	}
+	if strings.ContainsFunc(absDir, unicode.IsControl) {
+		return fmt.Errorf("server directory %q must not contain control characters", absDir)
+	}
+
 	output := ui.Default()
 	output.Step("Setting Up Automated Backups")
 
 	// Ensure logs directory exists
-	logsDir := filepath.Join(serverDir, "logs")
+	logsDir := filepath.Join(absDir, "logs")
 	if err := os.MkdirAll(logsDir, 0o755); err != nil {
 		return fmt.Errorf("creating logs dir: %w", err)
 	}
 
 	logFile := filepath.Join(logsDir, "backup.log")
 	cronLine := fmt.Sprintf("0 4 * * * /usr/local/bin/mc-dad-server backup --dir %s >> %s 2>&1",
-		cronShellQuote(serverDir), cronShellQuote(logFile))
+		cronShellQuote(absDir), cronShellQuote(logFile))
 
 	// Check if already exists
 	existing, err := runner.RunWithOutput(ctx, "crontab", "-l")

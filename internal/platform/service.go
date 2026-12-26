@@ -229,7 +229,12 @@ func (m *launchdManager) Install(cfg *config.ServerConfig) error {
 	output := ui.Default()
 	output.Step("Setting Up LaunchAgent (macOS)")
 
-	escapedDir := xmlEscape(cfg.Dir)
+	absDir, err := filepath.Abs(cfg.Dir)
+	if err != nil {
+		return fmt.Errorf("resolving server directory %s: %w", cfg.Dir, err)
+	}
+
+	escapedDir := xmlEscape(absDir)
 	plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
