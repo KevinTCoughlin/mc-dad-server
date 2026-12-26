@@ -266,3 +266,32 @@ func TestCompileAdminBinary(t *testing.T) {
 		t.Fatal("expected bun build command to run")
 	}
 }
+
+func TestDeployScriptsResolvesRelativeServerDir(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+
+	d := setupTestEmbedFS(t)
+	cfg := &config.ServerConfig{
+		Dir:          "./server",
+		RCONPassword: "testpass123",
+	}
+
+	if err := d.DeployScripts(cfg); err != nil {
+		t.Fatalf("DeployScripts failed: %v", err)
+	}
+
+	wantDir, err := filepath.Abs("./server")
+	if err != nil {
+		t.Fatalf("Abs: %v", err)
+	}
+
+	envData, err := os.ReadFile(filepath.Join(wantDir, "bun-scripts", ".env"))
+	if err != nil {
+		t.Fatalf("reading .env: %v", err)
+	}
+	wantLine := "MC_SERVER_DIR=" + wantDir
+	if !strings.Contains(string(envData), wantLine) {
+		t.Fatalf(".env missing %q:\n%s", wantLine, envData)
+	}
+}

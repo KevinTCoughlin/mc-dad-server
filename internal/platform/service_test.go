@@ -303,3 +303,42 @@ func TestLaunchdInstallEscapesXMLSpecialChars(t *testing.T) {
 		t.Errorf("decoded XML strings = %q, want %q", stringsFound, wantStart)
 	}
 }
+
+func TestLaunchdInstallResolvesRelativeDir(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+
+	plistPath := filepath.Join(root, "LaunchAgents", "com.mc-dad-server.minecraft.plist")
+	cfg := config.DefaultConfig()
+	cfg.Dir = "./server"
+
+	mgr := &launchdManager{
+		runner:    NewMockRunner(),
+		cfg:       cfg,
+		plistPath: plistPath,
+	}
+	if err := mgr.Install(cfg); err != nil {
+		t.Fatalf("Install() error = %v", err)
+	}
+
+	wantDir, err := filepath.Abs("./server")
+	if err != nil {
+		t.Fatalf("Abs: %v", err)
+	}
+
+	data, err := os.ReadFile(plistPath)
+	if err != nil {
+		t.Fatalf("reading plist: %v", err)
+	}
+	plist := string(data)
+	for _, want := range []string{
+		"<string>" + wantDir + "/start.sh</string>",
+		"<string>" + wantDir + "</string>",
+		"<string>" + wantDir + "/logs/launchd-stdout.log</string>",
+		"<string>" + wantDir + "/logs/launchd-stderr.log</string>",
+	} {
+		if !strings.Contains(plist, want) {
+			t.Errorf("plist missing %q\n%s", want, plist)
+		}
+	}
+}

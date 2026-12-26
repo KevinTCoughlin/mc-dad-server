@@ -138,10 +138,15 @@ func (d *Deployer) deployTemplate(cfg *config.ServerConfig, tmplPath, dest strin
 		return fmt.Errorf("parsing template %s: %w", tmplPath, err)
 	}
 
+	absDir, err := filepath.Abs(cfg.Dir)
+	if err != nil {
+		return fmt.Errorf("resolving server directory %s: %w", cfg.Dir, err)
+	}
+
 	var buf bytes.Buffer
 	if err := tmpl.Execute(&buf, map[string]string{
 		"RCONPort":  "25575",
-		"ServerDir": cfg.Dir,
+		"ServerDir": absDir,
 	}); err != nil {
 		return fmt.Errorf("executing template %s: %w", tmplPath, err)
 	}

@@ -108,3 +108,25 @@ func TestSetupCronBackupRejectsControlChars(t *testing.T) {
 		t.Fatalf("crontab should not be installed on invalid serverDir, got:\n%s", runner.installedCrontab)
 	}
 }
+
+func TestSetupCronBackupResolvesRelativeDir(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+
+	runner := &crontabCaptureRunner{MockRunner: NewMockRunner()}
+	if err := SetupCronBackup(t.Context(), runner, "./server"); err != nil {
+		t.Fatalf("SetupCronBackup() error = %v", err)
+	}
+
+	wantDir, err := filepath.Abs("./server")
+	if err != nil {
+		t.Fatalf("Abs: %v", err)
+	}
+	wantLog := filepath.Join(wantDir, "logs", "backup.log")
+	wantLine := "0 4 * * * /usr/local/bin/mc-dad-server backup --dir " +
+		cronShellQuote(wantDir) + " >> " + cronShellQuote(wantLog) + " 2>&1"
+
+	if !strings.Contains(runner.installedCrontab, wantLine) {
+		t.Fatalf("installed crontab missing absolute paths %q:\n%s", wantLine, runner.installedCrontab)
+	}
+}
