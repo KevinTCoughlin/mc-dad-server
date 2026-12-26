@@ -38,8 +38,8 @@ const DEATH_PATTERN = new RegExp(
   `^(${NAME}) (${DEATH_VERBS.join("|")})\\b`,
 );
 
-// Advancement: "PlayerName has made the advancement [Advancement Name]"
-const ADVANCEMENT = new RegExp(`^(${NAME}) has made the advancement \\[(.+)\\]$`, "s");
+// Advancement announcements vary by frame type (task, goal, challenge).
+const ADVANCEMENT = new RegExp(`^(${NAME}) has (?:made the advancement|reached the goal|completed the challenge) \\[(.+)\\]$`, "s");
 
 // Server start: "Done (Xs)! For help, type "help""
 const SERVER_START = /^Done \(\d+(?:\.\d+)?s\)! For help, type "help"$/;
