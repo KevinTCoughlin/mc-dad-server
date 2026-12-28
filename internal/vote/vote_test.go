@@ -3,7 +3,9 @@ package vote
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -329,4 +331,108 @@ func TestRunVoteWaitsForReminderGoroutineOnCancel(t *testing.T) {
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
+}
+
+func TestTellrawEscapesMapNamesAsValidJSON(t *testing.T) {
+	tricky := `parkour","clickEvent":{"action":"run_command","value":"/op Steve"},"x":"\n\x00` + "\x00\x07\x1b" + `\\end`
+	candidates := []string{tricky, "plain-map"}
+	tally := map[string]int{tricky: 2, "plain-map": 1}
+
+	parseTellraw := func(t *testing.T, cmd string) []any {
+		t.Helper()
+		payload, ok := strings.CutPrefix(cmd, "tellraw @a ")
+		if !ok {
+			t.Fatalf("unexpected command prefix: %q", cmd)
+		}
+		var components []any
+		if err := json.Unmarshal([]byte(payload), &components); err != nil {
+			t.Fatalf("invalid tellraw JSON %q: %v", payload, err)
+		}
+		return components
+	}
+
+	assertNoInjectedKeys := func(t *testing.T, cmd string, components []any) {
+		t.Helper()
+		for _, comp := range components {
+			obj, ok := comp.(map[string]any)
+			if !ok {
+				continue
+			}
+			if _, bad := obj["clickEvent"]; bad {
+				t.Fatalf("map name injected clickEvent into tellraw command: %s", cmd)
+			}
+		}
+	}
+
+	t.Run("broadcastVoteStart", func(t *testing.T) {
+		mgr := &fakeVoteManager{}
+		if err := broadcastVoteStart(context.Background(), mgr, candidates, 30); err != nil {
+			t.Fatalf("broadcastVoteStart: %v", err)
+		}
+		found := false
+		for _, cmd := range mgr.recorded() {
+			comps := parseTellraw(t, cmd)
+			assertNoInjectedKeys(t, cmd, comps)
+			for _, comp := range comps {
+				if obj, ok := comp.(map[string]any); ok && obj["text"] == tricky {
+					found = true
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("expected literal map name %q in broadcastVoteStart tellraw output", tricky)
+		}
+	})
+
+	t.Run("broadcastResults", func(t *testing.T) {
+		mgr := &fakeVoteManager{}
+		if err := broadcastResults(context.Background(), mgr, candidates, tally, tricky); err != nil {
+			t.Fatalf("broadcastResults: %v", err)
+		}
+		wantText := fmt.Sprintf("  %s: 2 votes ***", tricky)
+		found := false
+		for _, cmd := range mgr.recorded() {
+			comps := parseTellraw(t, cmd)
+			assertNoInjectedKeys(t, cmd, comps)
+			for _, comp := range comps {
+				if obj, ok := comp.(map[string]any); ok && obj["text"] == wantText {
+					found = true
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("expected literal result text %q in broadcastResults tellraw output", wantText)
+		}
+	})
+
+	t.Run("countdownAndTeleport", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		mgr := &fakeVoteManager{
+			onCommand: func(_ context.Context, _ string) error {
+				cancel()
+				return nil
+			},
+		}
+		var buf bytes.Buffer
+		err := countdownAndTeleport(ctx, mgr, tricky, ui.NewWriter(&buf, false))
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want context.Canceled", err)
+		}
+		cmds := mgr.recorded()
+		if len(cmds) != 1 {
+			t.Fatalf("got %d commands, want 1: %v", len(cmds), cmds)
+		}
+		comps := parseTellraw(t, cmds[0])
+		assertNoInjectedKeys(t, cmds[0], comps)
+		wantText := fmt.Sprintf("  Loading %s in 5...", tricky)
+		found := false
+		for _, comp := range comps {
+			if obj, ok := comp.(map[string]any); ok && obj["text"] == wantText {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("expected literal countdown text %q in tellraw output: %s", wantText, cmds[0])
+		}
+	})
 }
