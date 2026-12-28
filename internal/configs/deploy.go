@@ -201,6 +201,12 @@ func (d *Deployer) DeployCompose(cfg *config.ServerConfig, destDir string) error
 
 // DeployContainerEnv renders and writes the .env file for Quadlet.
 func (d *Deployer) DeployContainerEnv(cfg *config.ServerConfig, destDir string) error {
+	if strings.ContainsFunc(cfg.Version, unicode.IsControl) {
+		return fmt.Errorf("version must not contain control characters")
+	}
+	if strings.ContainsFunc(cfg.RCONPassword, unicode.IsControl) {
+		return fmt.Errorf("rcon password must not contain control characters")
+	}
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return fmt.Errorf("creating env dir: %w", err)
 	}

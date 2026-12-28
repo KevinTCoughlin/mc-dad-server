@@ -147,6 +147,9 @@ func (c *ServerConfig) Validate() error {
 	if hasControlChars(c.MOTD) {
 		return fmt.Errorf("motd must not contain control characters (newlines would inject server.properties entries)")
 	}
+	if hasControlChars(c.Version) {
+		return fmt.Errorf("version must not contain control characters (newlines would inject .env entries)")
+	}
 	if !motdEscapes.MatchString(c.MOTD) {
 		return fmt.Errorf(`motd may use a backslash only in a \uXXXX escape such as \u00a7 (server.properties reads a lone backslash as an escape)`)
 	}
