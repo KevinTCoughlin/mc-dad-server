@@ -28,7 +28,7 @@ const DEATH_VERBS = [
   "was shot", "was pummeled", "was pricked", "walked into a cactus",
   "drowned", "experienced kinetic energy", "blew up", "was blown up",
   "was killed by", "hit the ground", "fell", "was squashed", "was squished",
-  "was stung", "was obliterated", "suffocated", "starved", "was frozen",
+  "was stung", "was obliterated", "suffocated", "starved", "was frozen", "froze to death",
   "was burnt", "was roasted", "went up in flames", "burned",
   "tried to swim in lava", "was struck by lightning", "discovered",
   "was fireballed", "was impaled", "didn't want to live",

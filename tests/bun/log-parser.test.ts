@@ -45,6 +45,13 @@ describe("LogParser", () => {
     expect(parse(logLine('Done (1.2.3s)! For help, type "help"'))).toEqual([]);
   });
 
+  test("freezing to death emits playerDeath", () => {
+    const message = "Steve froze to death";
+    expect(parse(logLine(message))).toEqual([
+      { event: "playerDeath", player: "Steve", message },
+    ]);
+  });
+
   test("a death verb must match a whole word", () => {
     expect(parse(logLine("Steve felled a tree"))).toEqual([]);
   });
