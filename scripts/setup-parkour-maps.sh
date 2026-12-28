@@ -48,11 +48,11 @@ MAP_NAMES=(
 )
 
 MAP_URLS=(
-    "https://hielkemaps.com/downloads/Parkour Spiral.zip"
-    "https://hielkemaps.com/downloads/Parkour Spiral 3.zip"
-    "https://hielkemaps.com/downloads/Parkour Volcano.zip"
-    "https://hielkemaps.com/downloads/Parkour Pyramid.zip"
-    "https://hielkemaps.com/downloads/Parkour Paradise.zip"
+    "https://hielkemaps.com/downloads/Parkour%20Spiral.zip"
+    "https://hielkemaps.com/downloads/Parkour%20Spiral%203.zip"
+    "https://hielkemaps.com/downloads/Parkour%20Volcano.zip"
+    "https://hielkemaps.com/downloads/Parkour%20Pyramid.zip"
+    "https://hielkemaps.com/downloads/Parkour%20Paradise.zip"
 )
 
 # =============================================================================
