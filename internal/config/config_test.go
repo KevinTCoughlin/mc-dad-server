@@ -111,6 +111,16 @@ func TestValidateRejectsInjectableValues(t *testing.T) {
 			wantErr: "motd must not contain control characters",
 		},
 		{
+			name:    "version with newline",
+			mutate:  func(c *ServerConfig) { c.Version = "1.21.4\nRCON_PASSWORD=hacked" },
+			wantErr: "version must not contain control characters",
+		},
+		{
+			name:    "version with carriage return",
+			mutate:  func(c *ServerConfig) { c.Version = "1.21.4\rPORT=1234" },
+			wantErr: "version must not contain control characters",
+		},
+		{
 			name:    "motd ending in a backslash",
 			mutate:  func(c *ServerConfig) { c.MOTD = `Dad\` },
 			wantErr: "motd may use a backslash only",

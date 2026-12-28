@@ -283,6 +283,58 @@ func TestDeployContainerEnv(t *testing.T) {
 	}
 }
 
+func TestDeployContainerEnvRejectsControlChars(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		mutate  func(*config.ServerConfig)
+		wantErr string
+	}{
+		{
+			name:    "version with newline",
+			mutate:  func(c *config.ServerConfig) { c.Version = "1.21.4\nRCON_PASSWORD=injected" },
+			wantErr: "version must not contain control characters",
+		},
+		{
+			name:    "version with carriage return",
+			mutate:  func(c *config.ServerConfig) { c.Version = "1.21.4\rPORT=1234" },
+			wantErr: "version must not contain control characters",
+		},
+		{
+			name:    "rcon password with newline",
+			mutate:  func(c *config.ServerConfig) { c.RCONPassword = "secret\nMC_VERSION=evil" },
+			wantErr: "rcon password must not contain control characters",
+		},
+	}
+
+	d := setupTestFS(t)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			cfg := config.DefaultConfig()
+			cfg.Dir = dir
+			cfg.RCONPassword = "secret"
+			cfg.Version = "1.21.4"
+			tt.mutate(cfg)
+
+			err := d.DeployContainerEnv(cfg, dir)
+			if err == nil {
+				data, _ := os.ReadFile(filepath.Join(dir, ".env"))
+				t.Fatalf("expected error from DeployContainerEnv, wrote:\n%s", data)
+			}
+			if !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("error = %v, want it to contain %q", err, tt.wantErr)
+			}
+			if _, statErr := os.Stat(filepath.Join(dir, ".env")); !os.IsNotExist(statErr) {
+				t.Fatalf(".env should not be written on error (stat err: %v)", statErr)
+			}
+		})
+	}
+}
+
 func TestDeployQuadlet(t *testing.T) {
 	d := setupTestFS(t)
 
