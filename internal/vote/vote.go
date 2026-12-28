@@ -1,7 +1,9 @@
 package vote
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"path/filepath"
@@ -182,6 +184,16 @@ func pickWinner(candidates []string, tally map[string]int) string {
 	return tied[rand.IntN(len(tied))]
 }
 
+// jsonString encodes s as a valid RFC 8259 JSON string literal without
+// escaping HTML characters.
+func jsonString(s string) string {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(s)
+	return strings.TrimSuffix(buf.String(), "\n")
+}
+
 // broadcastVoteStart sends the vote options to all players via tellraw.
 func broadcastVoteStart(ctx context.Context, mgr management.ServerManager, candidates []string, durationSec int) error {
 	lines := []string{
@@ -192,8 +204,8 @@ func broadcastVoteStart(ctx context.Context, mgr management.ServerManager, candi
 	}
 	for i, m := range candidates {
 		lines = append(lines, fmt.Sprintf(
-			`["",{"text":"  [%d] ","color":"green","bold":true},{"text":%q,"color":"white"}]`,
-			i+1, m))
+			`["",{"text":"  [%d] ","color":"green","bold":true},{"text":%s,"color":"white"}]`,
+			i+1, jsonString(m)))
 	}
 	lines = append(lines,
 		`["",{"text":"==========================","color":"gold"}]`,
@@ -252,9 +264,10 @@ func broadcastResults(ctx context.Context, mgr management.ServerManager, candida
 		if c == winner {
 			marker = " ***"
 		}
+		text := fmt.Sprintf("  %s: %d %s%s", c, count, label, marker)
 		lines = append(lines, fmt.Sprintf(
-			`["",{"text":"  %s: %d %s%s","color":%q}]`,
-			c, count, label, marker, mapResultColor(c, winner)))
+			`["",{"text":%s,"color":%s}]`,
+			jsonString(text), jsonString(mapResultColor(c, winner))))
 	}
 	lines = append(lines,
 		`["",{"text":"==========================","color":"gold"}]`,
@@ -277,7 +290,8 @@ func mapResultColor(candidate, winner string) string {
 
 // countdownAndTeleport announces a 5-second countdown then teleports all players.
 func countdownAndTeleport(ctx context.Context, mgr management.ServerManager, mapName string, output *ui.UI) error {
-	msg := fmt.Sprintf(`["",{"text":"  Loading %s in 5...","color":"yellow","bold":true}]`, mapName)
+	text := fmt.Sprintf("  Loading %s in 5...", mapName)
+	msg := fmt.Sprintf(`["",{"text":%s,"color":"yellow","bold":true}]`, jsonString(text))
 	if err := mgr.SendCommand(ctx, "tellraw @a "+msg); err != nil {
 		return err
 	}
