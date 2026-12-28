@@ -72,4 +72,43 @@ mkdir -p "${mixed_dir}/parkour-spiral" "${mixed_dir}/parkour-volcano"
 run_setup "${mixed_dir}"
 grep -Fq "Setup complete: 3 installed, 2 skipped" <<< "${output}"
 
+# Replace screen stub with one driven by SCREEN_LIST_OUT that records calls
+# to `screen -S ... -X stuff ...` in SCREEN_CALLS.
+screen_calls="${work_dir}/screen-calls"
+cat > "${stub_bin}/screen" <<'EOF'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "-list" ]]; then
+    printf '%s\n' "${SCREEN_LIST_OUT:-}"
+    exit 0
+fi
+printf '%s\n' "$*" >> "${SCREEN_CALLS}"
+exit 0
+EOF
+chmod +x "${stub_bin}/screen"
+
+# 4. Unrelated screen sessions whose names contain "minecraft" (or prose
+#    mentioning it) must not be treated as the running server session.
+for list_out in \
+    $'There are screens on:\n\t1234.minecraft-backup\t(Detached)\n\t5678.my-minecraft\t(Attached)\n2 Sockets in /run/screen/S-user.' \
+    $'No Sockets found in /run/screen/S-minecraft.'; do
+    : > "${screen_calls}"
+    false_pos_dir="${work_dir}/server-false-pos-$(wc -c <<< "${list_out}" | tr -d ' ')"
+    mkdir -p "${false_pos_dir}"
+    SCREEN_LIST_OUT="${list_out}" SCREEN_CALLS="${screen_calls}" run_setup "${false_pos_dir}"
+    if [[ -s "${screen_calls}" ]]; then
+        printf 'setup-parkour-maps.sh invoked screen unexpectedly for list:\n%s\ncalls:\n%s\n' "${list_out}" "$(cat "${screen_calls}")" >&2
+        exit 1
+    fi
+    grep -Fq "Server not running; import with: mv import parkour-spiral normal" <<< "${output}"
+done
+
+# 5. Exact session match (<pid>.minecraft) is detected and triggers mv import.
+: > "${screen_calls}"
+exact_dir="${work_dir}/server-exact"
+mkdir -p "${exact_dir}"
+SCREEN_LIST_OUT=$'There is a screen on:\n\t4321.minecraft\t(Detached)\n1 Socket in /run/screen/S-user.' \
+    SCREEN_CALLS="${screen_calls}" run_setup "${exact_dir}"
+grep -Fq "Importing into Multiverse..." <<< "${output}"
+grep -Fq -- "-S minecraft -p 0 -X stuff mv import parkour-spiral normal" "${screen_calls}"
+
 echo "setup-parkour-maps tests passed"
