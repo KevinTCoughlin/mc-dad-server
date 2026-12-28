@@ -175,11 +175,20 @@ func hasScreenSession(screenListOutput, session string) bool {
 			continue
 		}
 		nameField := firstField[0]
-		if dot := strings.IndexByte(nameField, '.'); dot >= 0 && dot+1 < len(nameField) {
-			if nameField[dot+1:] == session {
+		if dot := strings.IndexByte(nameField, '.'); dot > 0 && dot+1 < len(nameField) {
+			if isAllDigits(nameField[:dot]) && nameField[dot+1:] == session {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+func isAllDigits(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return len(s) > 0
 }
