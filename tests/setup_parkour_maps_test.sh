@@ -21,12 +21,18 @@ mkdir -p "${stub_bin}"
 cat > "${stub_bin}/curl" <<EOF
 #!/usr/bin/env bash
 out=""
+url=""
 while [[ \$# -gt 0 ]]; do
     case "\$1" in
         -o) out="\$2"; shift 2 ;;
-        *)  shift ;;
+        -*) shift ;;
+        *)  url="\$1"; shift ;;
     esac
 done
+if [[ "\${url}" =~ [[:space:]] ]]; then
+    printf 'curl: (3) URL rejected: Malformed input to a URL function: %s\n' "\${url}" >&2
+    exit 3
+fi
 cp "${map_zip}" "\${out}"
 EOF
 chmod +x "${stub_bin}/curl"
