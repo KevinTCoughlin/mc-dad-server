@@ -38,6 +38,21 @@ func TestScreenManager_IsRunning(t *testing.T) {
 			output: "There is a screen on:\n\t12345.minecraft2\t(Detached)\n1 Socket in /run/screen.",
 			want:   false,
 		},
+		{
+			name:   "non-numeric prefix does not match",
+			output: "There is a screen on:\n\tabc.minecraft\t(Detached)\n1 Socket in /run/screen.",
+			want:   false,
+		},
+		{
+			name:   "leading dot without pid does not match",
+			output: "There is a screen on:\n\t.minecraft\t(Detached)\n1 Socket in /run/screen.",
+			want:   false,
+		},
+		{
+			name:   "mixed alphanumeric prefix does not match",
+			output: "There is a screen on:\n\t123a.minecraft\t(Detached)\n1 Socket in /run/screen.",
+			want:   false,
+		},
 	}
 
 	for _, tt := range tests {
