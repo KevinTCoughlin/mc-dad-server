@@ -71,7 +71,17 @@ cleanup_tmp() {
 is_server_running() {
     local screen_out
     screen_out="$(screen -list 2>/dev/null || true)"
-    grep -q "$SESSION_NAME" <<< "$screen_out"
+    SESSION_NAME="$SESSION_NAME" awk '
+        {
+            name = $1
+            dot = index(name, ".")
+            if (dot > 1 && substr(name, 1, dot - 1) ~ /^[0-9]+$/ && substr(name, dot + 1) == ENVIRON["SESSION_NAME"]) {
+                found = 1
+                exit
+            }
+        }
+        END { exit !found }
+    ' <<< "$screen_out"
 }
 
 send_cmd() {
