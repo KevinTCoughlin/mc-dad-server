@@ -11,6 +11,8 @@
 
 One binary, zero fuss. Run `mc-dad-server install` for a bare-metal server, or use the included Containerfile for Docker/Podman — with Bedrock cross-play, Parkour courses, and tuned configs out of the box.
 
+🌐 **[View Landing Page](https://kevintcoughlin.com/mc-dad-server/)**
+
 ## Requirements
 
 This release runs **Paper 26.3** on **Java 25** (Eclipse Temurin). The installer reads `java --version`. When Java is missing or older than 25, it says so and installs Temurin 25.
@@ -456,6 +458,11 @@ rm -rf ~/minecraft-server
 # Remove cron backup
 crontab -e  # delete the mc-dad-server line
 ```
+
+## Related Projects
+
+- **[DeathBan Pro](https://github.com/KevinTCoughlin/deathban-pro)** ([landing page](https://kevintcoughlin.com/deathban-pro/)) — Configurable hardcore-style temporary death bans, shared team life pools, PlaceholderAPI support, and Discord webhooks for Paper 26.3 servers.
+- **[minecraft-server](https://github.com/KevinTCoughlin/minecraft-server)** — Config-driven PaperMC 26.3 server setup with custom Kotlin plugins (Blackjack, PaintballAutoJoin, ArenaAnnouncer, Fart), Podman Quadlet units, and Debian VPS hardening.
 
 ## License
 
