@@ -106,7 +106,7 @@ func TestResolveContainerMemoryFrom(t *testing.T) {
 		if err != nil {
 			t.Fatalf("resolveContainerMemoryFrom() error = %v", err)
 		}
-		if plan.Limit != "512M" || plan.Percent != config.ContainerHeapPercent {
+		if plan.Limit != "768M" || plan.Percent != config.ContainerHeapPercent {
 			t.Fatalf("plan = %+v", plan)
 		}
 		if !strings.Contains(buf.String(), "under 2 GiB") {

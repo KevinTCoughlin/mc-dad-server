@@ -36,10 +36,13 @@ func TestAutoContainerPlanUsesHeapFromRAM(t *testing.T) {
 		mib = 1024 * 1024
 		gib = 1024 * mib
 	)
-	for _, total := range []uint64{512 * mib, gib, 2 * gib, 4 * gib, 8 * gib, 16 * gib, 64 * gib} {
+	for _, total := range []uint64{512 * mib, gib, 1536 * mib, 2 * gib, 4 * gib, 8 * gib, 16 * gib, 64 * gib} {
 		want, tight, err := HeapFromRAM(total)
 		if err != nil {
 			t.Fatalf("HeapFromRAM(%d) error = %v", total, err)
+		}
+		if total < 1536*mib {
+			want = "768M"
 		}
 		plan, gotTight, err := AutoContainerPlan(total)
 		if err != nil {

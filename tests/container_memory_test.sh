@@ -29,7 +29,7 @@ JVM
 }
 
 # Limits selected for 1, 2 and 4 GiB hosts, plus a fixed 4 GiB heap.
-check_heap 512m 75% 384
+check_heap 768m 75% 576
 check_heap 1g 75% 768
 check_heap 3g 75% 2304
 check_heap 5g 4G 4096

@@ -248,7 +248,7 @@ Podman or downloads, run `bash tests/podman_candidate_test.sh`.
 Only `true` and `false` are valid for `SKIP_APPCDS`. Normal builds default
 to `false` and train AppCDS.
 
-To check heap sizing with a local image, run `bash tests/container_memory_test.sh IMAGE` with Podman, or set `CONTAINER_RUNTIME=docker`. On hosts with at least 16 GiB of RAM, add `--full` to include the 6 GiB and 12 GiB limits. The test reads the JVM's initial and maximum heap sizes without starting Minecraft. A 512 MiB container gives the JVM a 384 MiB heap at 75%. This check alone cannot establish whether Paper will boot on that budget.
+To check heap sizing with a local image, run `bash tests/container_memory_test.sh IMAGE` with Podman, or set `CONTAINER_RUNTIME=docker`. On hosts with at least 16 GiB of RAM, add `--full` to include the 6 GiB and 12 GiB limits. The test reads the JVM's initial and maximum heap sizes without starting Minecraft. On machines under 2 GiB, the container limit floors at `768M` so the 75% JVM heap stays at `576 MiB` (above the `512 MiB` Paper 26.3 minimum; a `512M` container's `384 MiB` heap OOMs with bundled plugins).
 
 ### macOS: Apple `container`
 
