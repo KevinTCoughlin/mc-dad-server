@@ -59,6 +59,27 @@ mkdir "${worlds}/region"
     [[ ${#WORLD_ARGS[@]} -eq 0 ]]
 )
 
+# CRLF in server.properties must not leave a trailing \r on the migrated world name.
+crlf_dir="${work_dir}/crlf"
+mkdir -p "${crlf_dir}/worlds"
+printf 'level-name=myworld\r\n' > "${crlf_dir}/server.properties"
+echo level > "${crlf_dir}/worlds/level.dat"
+(cd "${crlf_dir}" && WORLDS_DIR="${crlf_dir}/worlds" prepare_world_container)
+[[ -f "${crlf_dir}/worlds/myworld/level.dat" ]]
+[[ ! -e "${crlf_dir}/worlds/myworld"$'\r' ]]
+
+# Unsafe level-name values fall back to "world" instead of escaping WORLDS_DIR.
+for bad_level in '..' '.' '/' '../outside' 'nested/world' 'nested\world' $'..\r'; do
+    bad_dir="${work_dir}/bad-level"
+    rm -rf "${bad_dir}"
+    mkdir -p "${bad_dir}/worlds"
+    printf 'level-name=%s\n' "${bad_level}" > "${bad_dir}/server.properties"
+    echo level > "${bad_dir}/worlds/level.dat"
+    (cd "${bad_dir}" && WORLDS_DIR="${bad_dir}/worlds" prepare_world_container)
+    [[ -f "${bad_dir}/worlds/world/level.dat" ]]
+    [[ ! -e "${bad_dir}/outside" ]]
+done
+
 # A fixed heap stays -Xms/-Xmx. A percentage tracks the container limit.
 (
     MEMORY=4G

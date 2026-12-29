@@ -69,7 +69,10 @@ prepare_world_container() {
     [[ -d "${dir}" ]] || return 0
 
     level="$(sed -n 's/^level-name=//p' server.properties 2>/dev/null | tail -n 1)"
-    level="${level:-world}"
+    level="${level%$'\r'}"
+    case "${level}" in
+        "" | "." | ".." | */* | *\\*) level="world" ;;
+    esac
     staging="${dir}/.mc-dad-world-migration"
 
     if [[ ! -e "${dir}/${level}" ]] && { [[ -f "${dir}/level.dat" ]] || [[ -d "${staging}" ]]; }; then
