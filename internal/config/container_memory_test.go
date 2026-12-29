@@ -77,6 +77,7 @@ func TestMemoryLimitForHeap(t *testing.T) {
 		{"1024M", "2048M"},
 		{"", "3G"},
 		{"bad", "3G"},
+		{"512MBM", "3G"},
 	}
 	for _, tt := range tests {
 		if got := MemoryLimitForHeap(tt.input); got != tt.want {
