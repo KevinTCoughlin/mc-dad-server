@@ -11,6 +11,14 @@ import (
 // of the cgroup limit for metaspace, threads, and native allocations.
 const ContainerHeapPercent = 75
 
+// minContainerLimit is the smallest cgroup limit AutoContainerPlan emits.
+// Bare-metal installs floor at 512 MiB (minSmallHeap), and Paper 26.3 with
+// bundled plugins hits OutOfMemoryError on a 512M container's 384 MiB (75%)
+// heap. 768M is the smallest 128 MiB-aligned limit whose 75% heap (576 MiB,
+// 72 x 8 MiB G1 regions) stays above 512 MiB while still leaving 256 MiB
+// (smallReserve) for the OS on a 1 GiB host.
+const minContainerLimit = 768 * byteMiB
+
 // ContainerPlan is how a container is limited and how the JVM inside it
 // sizes its heap.
 type ContainerPlan struct {
@@ -38,12 +46,16 @@ func ExplicitContainerPlan(heap string) (ContainerPlan, error) {
 }
 
 // AutoContainerPlan sizes the container limit with HeapFromRAM, using the
-// same OS reservation and clamps as the bare-metal installer. The JVM heap
-// is ContainerHeapPercent of that limit.
+// same OS reservation and clamps as the bare-metal installer, except small
+// hosts floor at minContainerLimit (768M) so the 75% JVM heap stays at or
+// above the 512 MiB bare-metal minimum.
 func AutoContainerPlan(total uint64) (ContainerPlan, bool, error) {
 	limit, tight, err := HeapFromRAM(total)
 	if err != nil {
 		return ContainerPlan{}, false, err
+	}
+	if total < smallRAM && smallMachineHeap(total) < minContainerLimit {
+		limit = formatHeap(minContainerLimit)
 	}
 	return ContainerPlan{
 		Limit:   limit,
