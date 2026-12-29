@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -68,15 +69,15 @@ func AutoContainerPlan(total uint64) (ContainerPlan, bool, error) {
 // returns 3G, the historical fallback for a 2G heap.
 func MemoryLimitForHeap(memory string) string {
 	memory = strings.TrimSpace(memory)
-	if memory == "" {
+	if !memoryPattern.MatchString(memory) {
 		return "3G"
 	}
 
 	suffix := memory[len(memory)-1:]
 	numStr := memory[:len(memory)-1]
 
-	var value int
-	if _, err := fmt.Sscanf(numStr, "%d", &value); err != nil || value <= 0 {
+	value, err := strconv.Atoi(numStr)
+	if err != nil {
 		return "3G"
 	}
 
