@@ -9,7 +9,6 @@ User={{.User}}
 Group={{.Group}}
 WorkingDirectory={{.Dir}}
 ExecStart=/usr/bin/bash {{.Dir}}/start.sh
-ExecStop=/usr/bin/bash -c "screen -S {{.SessionName}} -p 0 -X stuff 'stop\r'"
 Restart=on-failure
 RestartSec=30
 StandardInput=null
