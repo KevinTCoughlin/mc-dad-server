@@ -140,7 +140,6 @@ User=%s
 Group=%s
 WorkingDirectory=%s
 ExecStart=/usr/bin/bash %s
-ExecStop=/usr/bin/bash -c "screen -S %s -p 0 -X stuff 'stop\r'"
 Restart=on-failure
 RestartSec=30
 StandardInput=null
@@ -156,7 +155,7 @@ ReadWritePaths=%s
 
 [Install]
 WantedBy=multi-user.target
-`, account, account, dir, script, cfg.SessionName, dir)
+`, account, account, dir, script, dir)
 }
 
 func systemdQuotePath(s string) string {

@@ -33,6 +33,10 @@ if [[ "\${url}" =~ [[:space:]] ]]; then
     printf 'curl: (3) URL rejected: Malformed input to a URL function: %s\n' "\${url}" >&2
     exit 3
 fi
+if [[ -n "\${CORRUPT_URL_SUBSTR:-}" && "\${url}" == *"\${CORRUPT_URL_SUBSTR}"* ]]; then
+    printf 'not a zip archive\n' > "\${out}"
+    exit 0
+fi
 cp "${map_zip}" "\${out}"
 EOF
 chmod +x "${stub_bin}/curl"
@@ -116,5 +120,18 @@ SCREEN_LIST_OUT=$'There is a screen on:\n\t4321.minecraft\t(Detached)\n1 Socket 
     SCREEN_CALLS="${screen_calls}" run_setup "${exact_dir}"
 grep -Fq "Importing into Multiverse..." <<< "${output}"
 grep -Fq -- "-S minecraft -p 0 -X stuff mv import parkour-spiral normal" "${screen_calls}"
+
+# 6. A corrupt zip archive skips that map, cleans up staging, and installs the rest.
+corrupt_dir="${work_dir}/server-corrupt"
+mkdir -p "${corrupt_dir}"
+CORRUPT_URL_SUBSTR="Parkour%20Spiral.zip" run_setup "${corrupt_dir}"
+grep -Fq "ERROR: Extraction failed for parkour-spiral, skipping" <<< "${output}"
+grep -Fq "Setup complete: 4 installed, 0 skipped" <<< "${output}"
+[[ ! -e "${corrupt_dir}/parkour-spiral" ]]
+for name in parkour-spiral-3 parkour-volcano parkour-pyramid parkour-paradise; do
+    [[ -f "${corrupt_dir}/${name}/level.dat" ]]
+done
+leftovers="$(find "${corrupt_dir}" -maxdepth 1 -name '.parkour-map-*')"
+[[ -z "${leftovers}" ]]
 
 echo "setup-parkour-maps tests passed"
