@@ -166,7 +166,11 @@ main() {
 
         # Extract
         log "  Extracting..."
-        unzip -q "$tmp_dir/map.zip" -d "$tmp_dir/extracted"
+        if ! unzip -q "$tmp_dir/map.zip" -d "$tmp_dir/extracted"; then
+            log "  ERROR: Extraction failed for $name, skipping"
+            cleanup_tmp
+            continue
+        fi
 
         # Find the world folder (contains level.dat)
         local world_dir=""
