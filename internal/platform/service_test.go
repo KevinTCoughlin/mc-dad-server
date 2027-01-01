@@ -246,6 +246,22 @@ func TestSystemdTemplatesKeepHardening(t *testing.T) {
 				t.Errorf("%s missing %s", path, want)
 			}
 		}
+		if strings.Contains(text, "ExecStop=") && strings.Contains(text, "screen") {
+			t.Errorf("%s has ExecStop invoking screen even though ExecStart runs start.sh directly without screen:\n%s", path, text)
+		}
+	}
+}
+
+func TestSystemdUnitOmitsScreenExecStop(t *testing.T) {
+	t.Parallel()
+
+	cfg := config.DefaultConfig()
+	cfg.Dir = "/var/lib/minecraft"
+	cfg.SessionName = "minecraft"
+
+	unit := systemdUnit(serviceUser, cfg)
+	if strings.Contains(unit, "ExecStop=") && strings.Contains(unit, "screen") {
+		t.Fatalf("unit has ExecStop invoking screen even though ExecStart runs start.sh directly without screen:\n%s", unit)
 	}
 }
 
