@@ -15,7 +15,7 @@ ARG MC_VERSION=26.3
 # ---------------------------------------------------------------------------
 # Stage 1: Builder — Downloads Paper JAR + plugins
 # ---------------------------------------------------------------------------
-FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS builder
+FROM docker.io/library/debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS builder
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -43,7 +43,8 @@ ARG WORLDEDIT_VERSION=7.4.6
 
 # Download plugins sequentially with SHA-256 verification where available.
 # GeyserMC/Floodgate hashes come from their builds API; Hangar provides SHA-256
-# via fileInfo; GitHub (Parkour) has no hash so we verify file size instead.
+# via fileInfo and Modrinth provides SHA-512; GitHub (Parkour) has no hash so
+# we verify file size instead.
 # fetch_url retries every failure, including HTTP 403. Unauthenticated
 # api.github.com calls from GitHub Actions share a runner address and return
 # 403 once that address is rate limited.
@@ -99,13 +100,17 @@ RUN validate_sha256() { \
     fetch_url -o plugins/Multiverse-Core.jar \
       "https://hangar.papermc.io/api/v1/projects/Multiverse-Core/versions/${MULTIVERSE_VERSION}/PAPER/download" && \
     echo "${MV_SHA256}  plugins/Multiverse-Core.jar" | sha256sum -c - && \
-    # WorldEdit — SHA-256 from Hangar API
-    WE_SHA256=$(fetch_url "https://hangar.papermc.io/api/v1/projects/WorldEdit/versions/${WORLDEDIT_VERSION}" \
-      | jq -r '.downloads.PAPER.fileInfo.sha256Hash') && \
-    validate_sha256 "$WE_SHA256" "WorldEdit" && \
-    fetch_url -o plugins/WorldEdit.jar \
-      "https://hangar.papermc.io/api/v1/projects/WorldEdit/versions/${WORLDEDIT_VERSION}/PAPER/download" && \
-    echo "${WE_SHA256}  plugins/WorldEdit.jar" | sha256sum -c - && \
+    # WorldEdit — URL and SHA-512 from the Modrinth API. The paper loader filter
+    # matters: the same version number is also published as a Fabric/NeoForge mod.
+    WE_FILE=$(fetch_url "https://api.modrinth.com/v2/project/worldedit/version?loaders=%5B%22paper%22%5D" \
+      | jq -c --arg v "${WORLDEDIT_VERSION}" \
+        '[.[] | select(.version_number == $v) | .files[] | select(.primary)][0]') && \
+    WE_URL=$(echo "$WE_FILE" | jq -r '.url') && \
+    WE_SHA512=$(echo "$WE_FILE" | jq -r '.hashes.sha512') && \
+    { echo "$WE_SHA512" | grep -qE '^[a-f0-9]{128}$' || \
+        { echo "Invalid SHA-512 for WorldEdit: $WE_SHA512"; exit 1; }; } && \
+    fetch_url -o plugins/WorldEdit.jar "$WE_URL" && \
+    echo "${WE_SHA512}  plugins/WorldEdit.jar" | sha512sum -c - && \
     ls -la plugins/*.jar && \
     echo "All plugins downloaded and verified"
 
