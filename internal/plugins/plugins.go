@@ -15,6 +15,10 @@ import (
 	"github.com/KevinTCoughlin/mc-dad-server/internal/verify"
 )
 
+// userAgent identifies this tool to plugin APIs. Modrinth asks for one that
+// names the project.
+const userAgent = "mc-dad-server (https://github.com/KevinTCoughlin/mc-dad-server)"
+
 // httpClient is used for all plugin API calls and downloads. http.DefaultClient
 // has no timeout, so an unresponsive upstream would hang the installer
 // indefinitely.
@@ -80,7 +84,7 @@ func defaultResolvers() []resolver {
 		{
 			name:     "WorldEdit",
 			filename: "WorldEdit.jar",
-			resolve:  func(ctx context.Context) (source, error) { return hangarSource(ctx, "WorldEdit") },
+			resolve:  func(ctx context.Context) (source, error) { return modrinthSource(ctx, "worldedit") },
 		},
 	}
 }
@@ -228,6 +232,7 @@ func get(ctx context.Context, url string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	req.Header.Set("User-Agent", userAgent)
 
 	resp, err := httpClient.Do(req)
 	if err != nil {

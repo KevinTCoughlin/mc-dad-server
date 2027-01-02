@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- WorldEdit is downloaded from Modrinth and checked against its SHA-512. Hangar removed its WorldEdit project, which failed container builds and left new installs without WorldEdit.
 - Paper 26.3 installs require build 278 or newer (was 277).
 - Geyser 2.12.2 build 1352. The Floodgate pin stays at 2.2.5 build 141, the 26.3 release. Floodgate 2.2.5 build 143 is the 26.4 update.
 - Geyser 2.12.2 build 1351. The Floodgate pin stays at 2.2.5 build 141, the 26.3 release. Floodgate 2.2.5 build 143 is the 26.4 update.
